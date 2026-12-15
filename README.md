@@ -4,7 +4,7 @@ Vox Android brings the Vox assistant and Timeline to your phone. Talk to the ass
 
 ## Get started from source
 
-1. Open this checkout in Android Studio. Install Android SDK 37 for compilation and use an emulator or device running Android 8.0 (API 26) or newer. The project uses Java 17 language settings and the checked-in Gradle wrapper.
+1. Open this checkout in Android Studio. Install Android SDK 37 for compilation and use an emulator or device running Android 8.0 (API 26) or newer. The project uses Java 17 language settings and the checked-in Gradle wrapper. For terminal builds, make a JDK available through `JAVA_HOME` or `PATH`.
 2. Keep the `sdk.dir` line that Android Studio writes to `local.properties`. For Google sign-in, add the web OAuth client ID and the Supabase URL and public key for your development project. Point the app at your development API and Bridge origins when testing backend changes.
 3. Choose a device and run **app** in Android Studio, or build and install from a terminal:
 
