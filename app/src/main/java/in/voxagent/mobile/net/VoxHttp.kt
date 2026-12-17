@@ -84,10 +84,7 @@ object VoxHttp {
                     val responseBody = response.body?.string().orEmpty()
                     val elapsed = SystemClock.elapsedRealtime() - startedAt
                     if (!response.isSuccessful) {
-                        Timber.tag(TAG)
-                            .w(
-                                "<- ${response.code} $target ${elapsed}ms $tokenInfo body=${responseBody.take(300)}"
-                            )
+                        Timber.tag(TAG).w("<- ${response.code} $target ${elapsed}ms $tokenInfo")
                         if (response.code == 401 && bearerToken != null) {
                             _unauthorized.tryEmit(Unit)
                         }

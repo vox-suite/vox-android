@@ -1,14 +1,15 @@
 package `in`.voxagent.mobile.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,22 +20,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import `in`.voxagent.mobile.net.VoxHttpException
 import `in`.voxagent.mobile.phone.PhoneApi
 import `in`.voxagent.mobile.phone.PhoneStatus
 import `in`.voxagent.mobile.phone.normalizePhone
 import `in`.voxagent.mobile.phone.phoneErrorMessage
-import `in`.voxagent.mobile.ui.theme.CoralPulse
-import `in`.voxagent.mobile.ui.theme.GraphiteDark
-import `in`.voxagent.mobile.ui.theme.Mist
 import `in`.voxagent.mobile.ui.theme.VoxFunnelDisplayFontFamily
+import `in`.voxagent.mobile.usesCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -52,8 +47,8 @@ fun PhoneVerificationFlow(
     var linked by remember { mutableStateOf(status.has_phone) }
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var codeSent by remember { mutableStateOf(false) }
-    var last4 by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(status.pending != null) }
+    var last4 by remember { mutableStateOf(status.pending.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var cooldown by remember { mutableIntStateOf(0) }
@@ -65,7 +60,7 @@ fun PhoneVerificationFlow(
         }
     }
 
-    fun sendCode() {
+    fun sendLegacyCode() {
         busy = true
         error = ""
         scope.launch {
@@ -93,8 +88,14 @@ fun PhoneVerificationFlow(
             runCatching { PhoneApi.link(token, normalized) }
                 .onSuccess {
                     linked = true
+                    if (usesCore) {
+                        codeSent = true
+                        code = ""
+                        last4 = normalized.takeLast(4)
+                        cooldown = RESEND_SECONDS
+                    }
                     busy = false
-                    sendCode()
+                    if (!usesCore) sendLegacyCode()
                 }
                 .onFailure {
                     error =
@@ -106,6 +107,17 @@ fun PhoneVerificationFlow(
                     busy = false
                 }
         }
+    }
+
+    fun sendCode() {
+        if (usesCore) {
+            if (phone.isBlank()) {
+                linked = false
+                codeSent = false
+            } else linkNumber()
+            return
+        }
+        sendLegacyCode()
     }
 
     fun confirmCode() {
@@ -121,101 +133,83 @@ fun PhoneVerificationFlow(
         }
     }
 
-    VoxDarkScreen {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(modifier = Modifier.fillMaxHeight(0.25f))
-            VoxLogo(modifier = Modifier.offset(y = (-20).dp), size = 80.dp, animated = true)
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = if (linked) "Verify your number" else "Your number",
-                    color = Mist,
-                    fontFamily = VoxFunnelDisplayFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text =
-                        when {
-                            codeSent ->
-                                "We sent a $CODE_LENGTH-digit code on WhatsApp to the number ending in ${last4.ifEmpty { "your phone" }}. It expires in 10 minutes."
-                            linked ->
-                                "Confirm the number you linked so Vox can safely reach you. We'll send a code on WhatsApp."
-                            else ->
-                                "Add the phone number you call Vox from, with its country code. Only use a number that's yours."
-                        },
-                    color = GraphiteDark,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-
+    BackHandler { if (!busy) onSkip() }
+    Column(
+        Modifier.fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        VoxLogo(size = 44.dp, color = MaterialTheme.colorScheme.primary)
+        Text(
+            if (codeSent) "Enter your code" else "Set up voice calls",
+            style = MaterialTheme.typography.headlineLarge,
+            fontFamily = VoxFunnelDisplayFontFamily,
+        )
+        Text(
             when {
-                !linked -> {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = !busy,
-                        placeholder = { Text("+1 555 000 1234") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        colors = voxFieldColors(),
-                    )
-                    VoxPrimaryButton(
-                        text = if (busy) "Saving…" else "Continue",
-                        onClick = { if (!busy) linkNumber() },
-                    )
-                }
-                !codeSent -> {
-                    VoxPrimaryButton(
-                        text = if (busy) "Sending…" else "Send code",
-                        onClick = { if (!busy) sendCode() },
-                    )
-                }
-                else -> {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { value ->
-                            code = value.filter { it.isDigit() }.take(CODE_LENGTH)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = !busy,
-                        placeholder = { Text("123456") },
-                        keyboardOptions =
-                            KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        colors = voxFieldColors(),
-                    )
-                    VoxPrimaryButton(
-                        text = if (busy) "Verifying…" else "Verify",
-                        onClick = { if (!busy && code.length == CODE_LENGTH) confirmCode() },
-                    )
-                    VoxTextButton(
-                        text = if (cooldown > 0) "Resend code in ${cooldown}s" else "Resend code",
-                        onClick = { if (!busy && cooldown == 0) sendCode() },
-                    )
-                }
+                codeSent -> "Enter the code sent to the number ending in $last4."
+                linked -> "Send a verification code to your linked number."
+                else -> "Verify the number you’ll use to call Vox. Include your country code."
             }
-
-            if (error.isNotEmpty()) {
+        )
+        if (!linked)
+            OutlinedTextField(
+                phone,
+                { phone = it },
+                Modifier.fillMaxWidth(),
+                label = { Text("Phone number") },
+                placeholder = { Text("+91 …") },
+                enabled = !busy,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+        if (codeSent)
+            OutlinedTextField(
+                code,
+                { code = it.filter(Char::isDigit).take(if (usesCore) 10 else CODE_LENGTH) },
+                Modifier.fillMaxWidth(),
+                label = { Text("Verification code") },
+                enabled = !busy,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            )
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        Button(
+            onClick = {
+                when {
+                    codeSent -> confirmCode()
+                    linked -> sendCode()
+                    else -> linkNumber()
+                }
+            },
+            enabled =
+                !busy &&
+                    (!codeSent ||
+                        if (usesCore) code.length in 4..10 else code.length == CODE_LENGTH),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        ) {
+            Text(
+                when {
+                    busy -> "Please wait…"
+                    codeSent -> "Verify"
+                    usesCore || linked -> "Send code"
+                    else -> "Continue"
+                }
+            )
+        }
+        if (codeSent)
+            TextButton(enabled = !busy && cooldown == 0, onClick = ::sendCode) {
                 Text(
-                    text = error,
-                    color = CoralPulse,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
+                    when {
+                        cooldown > 0 -> "Resend in ${cooldown}s"
+                        usesCore && phone.isBlank() -> "Enter number again"
+                        else -> "Resend code"
+                    }
                 )
             }
-
-            VoxTextButton(text = "Verify later", onClick = { if (!busy) onSkip() })
-        }
+        TextButton(enabled = !busy, onClick = onSkip) { Text("Verify later") }
     }
 }

@@ -2,12 +2,18 @@ package `in`.voxagent.mobile.phone
 
 import `in`.voxagent.mobile.net.VoxHttp
 import `in`.voxagent.mobile.net.VoxHttpException
+import `in`.voxagent.mobile.usesCore
 import java.io.IOException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class PhoneStatus(val has_phone: Boolean = false, val phone_verified: Boolean = false)
+data class PhoneStatus(
+    val has_phone: Boolean = false,
+    val phone_verified: Boolean = false,
+    val pending: String? = null,
+)
 
 @Serializable private data class LinkPhoneRequest(val phone_number: String)
 
@@ -40,13 +46,29 @@ fun phoneErrorMessage(error: Throwable): String =
     }
 
 object PhoneApi {
+    private const val endpoint = "/v1/connector-accounts/agent/phone"
+
     suspend fun status(token: String): PhoneStatus =
-        json.decodeFromString(
-            PhoneStatus.serializer(),
-            VoxHttp.postJson("/v1/me", bearerToken = token),
-        )
+        if (usesCore) {
+            val data = json.parseToJsonElement(VoxHttp.getJson(endpoint, token)).jsonObject
+            val verified = data["verified"]?.jsonPrimitive?.contentOrNull != null
+            val pending = data["pending"]?.jsonPrimitive?.contentOrNull
+            PhoneStatus(verified || pending != null, verified, pending)
+        } else
+            json.decodeFromString(
+                PhoneStatus.serializer(),
+                VoxHttp.postJson("/v1/me", bearerToken = token),
+            )
 
     suspend fun link(token: String, phoneNumber: String) {
+        if (usesCore) {
+            VoxHttp.postJson(
+                endpoint,
+                buildJsonObject { put("number", phoneNumber) }.toString(),
+                token,
+            )
+            return
+        }
         val body = json.encodeToString(LinkPhoneRequest.serializer(), LinkPhoneRequest(phoneNumber))
         VoxHttp.postJson("/v1/me/phone", body, token)
     }
@@ -58,6 +80,6 @@ object PhoneApi {
 
     suspend fun confirm(token: String, code: String) {
         val body = json.encodeToString(ConfirmRequest.serializer(), ConfirmRequest(code))
-        VoxHttp.postJson("/v1/me/phone/verify/confirm", body, token)
+        VoxHttp.postJson(if (usesCore) endpoint else "/v1/me/phone/verify/confirm", body, token)
     }
 }

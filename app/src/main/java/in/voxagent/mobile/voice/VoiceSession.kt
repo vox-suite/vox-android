@@ -4,6 +4,7 @@ import android.content.Context
 import `in`.voxagent.mobile.BuildConfig
 import `in`.voxagent.mobile.auth.SessionStore
 import `in`.voxagent.mobile.net.VoxHttp
+import `in`.voxagent.mobile.usesCore
 import java.util.Timer
 import java.util.TimerTask
 import java.util.concurrent.TimeUnit
@@ -81,13 +82,13 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
         startTimer(id, token)
         scope.launch {
             try {
-                val device = deviceId()
+                val device = if (usesCore) null else deviceId()
                 if (id != generation || sessionStore.currentToken() != token) return@launch
                 val bootstrap =
                     protocolJson.decodeFromString<VoiceBootstrap>(
                         VoxHttp.postJson(
                             "/v1/me/desktop-voice/sessions",
-                            "{\"device_id\":\"$device\"}",
+                            if (device == null) "{}" else "{\"device_id\":\"$device\"}",
                             token,
                         )
                     )
@@ -96,7 +97,7 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
                     check(sessionStore.currentToken() == token) { "Signed out" }
                     val request =
                         Request.Builder()
-                            .url(bridgeVoiceUrl(BuildConfig.VOX_BRIDGE_BASE_URL))
+                            .url(bridgeVoiceUrl(BuildConfig.VOX_BRIDGE_BASE_URL, usesCore))
                             .build()
                     bootstrapReceivedMs =
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sessionStarted)
@@ -193,7 +194,8 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
                                 check(
                                     _status.value == VoiceStatus.CONNECTING &&
                                         message.isSupported() &&
-                                        message.session_id == sessionId
+                                        (message.session_id == sessionId ||
+                                            (usesCore && message.session_id == null))
                                 ) {
                                     "Unsupported voice audio"
                                 }
@@ -311,6 +313,7 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
     }
 
     private fun startTimer(id: Long, token: String) {
+        val accountId = sessionStore.getUserId()
         val started = System.nanoTime()
         var lastAuthCheck = 0L
         timer =
@@ -324,7 +327,12 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
                                     System.nanoTime() - lastAuthCheck > TimeUnit.SECONDS.toNanos(1)
                                 ) {
                                     lastAuthCheck = System.nanoTime()
-                                    if (sessionStore.currentToken() != token) {
+                                    val current = sessionStore.currentToken()
+                                    val sameAccount =
+                                        usesCore &&
+                                            accountId != null &&
+                                            sessionStore.getUserId() == accountId
+                                    if (current == null || (current != token && !sameAccount)) {
                                         terminate(id, null)
                                         return
                                     }
@@ -375,9 +383,9 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
     }
 }
 
-internal fun bridgeVoiceUrl(base: String): String {
+internal fun bridgeVoiceUrl(base: String, core: Boolean = false): String {
     val url = base.trimEnd('/')
     require(url.startsWith("https://") || url.startsWith("http://")) { "Invalid Bridge URL" }
     return url.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") +
-        "/bridge/desktop/voice"
+        if (core) "/twilio/media?transport=desktop" else "/bridge/desktop/voice"
 }

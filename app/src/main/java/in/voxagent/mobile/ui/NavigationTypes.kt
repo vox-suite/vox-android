@@ -1,21 +1,21 @@
 package `in`.voxagent.mobile.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+enum class Destination(val route: String, val title: String) {
+    Home("agent", "Today"),
+    Timeline("timeline", "Timeline"),
+    Tasks("tasks", "Tasks"),
+    Library("library", "Library"),
+    Chat("chat", "Ask Vox"),
+    Map("map", "Map"),
+    Meetings("meetings", "Meetings"),
+    Profile("profile", "Your account"),
+    Connections("connections", "Connections"),
+    Spaces("spaces", "Spaces"),
+    Projects("projects", "Projects"),
+    Pulse("pulse", "Pulse"),
+    Updates("updates", "Updates");
 
-enum class Destination {
-    Home,
-    Timeline,
-    Spaces,
-    Projects,
-    Pulse,
-    Connections,
-    Updates,
-}
-
-enum class TalkState {
-    Idle,
-    Connecting,
-    Active,
-    Error,
+    companion object {
+        fun from(route: String) = entries.find { it.route == route } ?: Home
+    }
 }

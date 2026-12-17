@@ -26,10 +26,12 @@ class SessionStore(context: Context) {
         displayName: String? = null,
         avatarUrl: String? = null,
         userId: String? = null,
+        refreshToken: String? = null,
     ) {
         prefs.edit {
             if (userId != null) putString(KEY_USER_ID, userId)
             putString(KEY_TOKEN, token)
+            putString("refresh_token", refreshToken)
             putLong(KEY_EXPIRES_AT, expiresAt.toEpochMilli())
             if (email != null) putString(KEY_EMAIL, email)
             if (displayName != null) putString(KEY_DISPLAY_NAME, displayName)
@@ -55,6 +57,10 @@ class SessionStore(context: Context) {
         if (Instant.now().toEpochMilli() >= expiresAtMillis) return null
         return token
     }
+
+    internal fun refreshToken() = prefs.getString("refresh_token", null)
+
+    internal fun expiry() = prefs.getLong(KEY_EXPIRES_AT, 0L)
 
     fun getUserId(): String? = prefs.getString(KEY_USER_ID, null)
 

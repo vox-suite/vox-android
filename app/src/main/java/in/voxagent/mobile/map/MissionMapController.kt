@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import `in`.voxagent.mobile.map.scene.SceneRenderer
 import `in`.voxagent.mobile.map.scene.SceneSource
 import `in`.voxagent.mobile.net.LiveHub
+import `in`.voxagent.mobile.usesCore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,6 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -92,12 +92,6 @@ internal class MissionMapController(
             map.uiSettings.isLogoEnabled = false
             map.uiSettings.isAttributionEnabled = false
 
-            map.uiSettings.setAllGesturesEnabled(false)
-            map.uiSettings.isScrollGesturesEnabled = false
-            map.uiSettings.isZoomGesturesEnabled = false
-            map.uiSettings.isTiltGesturesEnabled = false
-            map.uiSettings.isRotateGesturesEnabled = false
-
             map.moveCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
@@ -115,6 +109,7 @@ internal class MissionMapController(
                 addHighlightLayer(style)
                 addYouLayer(style)
 
+                if (usesCore) return@setStyle
                 val renderer =
                     SceneRenderer(
                         map,
@@ -149,7 +144,13 @@ internal class MissionMapController(
                     { if (callActive) 0.35 else 1.0 },
                 )
             orbit = o
-            o.start()
+            if (!usesCore) {
+                o.start()
+                map.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)
+                        o.stop()
+                }
+            }
             mapDeferred.complete(map)
         }
     }
@@ -179,9 +180,7 @@ internal class MissionMapController(
         if (this.isDark == isDark) return
         this.isDark = isDark
         mapView.setBackgroundColor(if (isDark) "#040506".toColorInt() else "#c4cac6".toColorInt())
-        mapRef?.style?.let { style ->
-            updateMissionTheme(style, isDark)
-        }
+        mapRef?.style?.let { style -> updateMissionTheme(style, isDark) }
     }
 
     private fun paintReaction(nowMs: Long) {
@@ -201,17 +200,6 @@ internal class MissionMapController(
     }
 
     fun applyHome(map: MapLibreMap, loc: LatLng) {
-        map.setLatLngBoundsForCameraTarget(
-            LatLngBounds.from(
-                loc.latitude + VIEW_PAD_DEG,
-                loc.longitude + VIEW_PAD_DEG,
-                loc.latitude - VIEW_PAD_DEG,
-                loc.longitude - VIEW_PAD_DEG,
-            )
-        )
-        map.setMinZoomPreference(15.6)
-        map.setMaxZoomPreference(18.0)
-
         (map.style?.getSource(YOU_SOURCE) as? GeoJsonSource)?.setGeoJson(
             Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
         )

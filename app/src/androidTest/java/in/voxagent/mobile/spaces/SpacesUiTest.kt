@@ -10,7 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.voxagent.mobile.ui.Destination
-import `in`.voxagent.mobile.ui.VoxBottomNav
 import `in`.voxagent.mobile.ui.theme.VoxTheme
 import org.junit.Rule
 import org.junit.Test
@@ -21,8 +20,9 @@ class SpacesUiTest {
     private val space =
         Space(
             "fixture-space",
-            "Weekend getaway",
-            "A quiet weekend near Bangalore. Compare driving time, budget and places to stay.",
+            title = "Weekend getaway",
+            intent =
+                "A quiet weekend near Bangalore. Compare driving time, budget and places to stay.",
             created_at = "2026-10-07T06:00:00Z",
         )
     private val graph =
@@ -31,39 +31,39 @@ class SpacesUiTest {
             listOf(
                 SpaceNode(
                     "goal",
-                    "goal",
-                    "A quiet weekend",
-                    "Two days, a realistic budget and room to unwind.",
+                    kind = "goal",
+                    title = "A quiet weekend",
+                    body = "Two days, a realistic budget and room to unwind.",
                 ),
                 SpaceNode(
                     "research",
-                    "research",
-                    "Driving time",
-                    "Compare nearby destinations within four hours.",
+                    kind = "research",
+                    title = "Driving time",
+                    body = "Compare nearby destinations within four hours.",
                 ),
                 SpaceNode(
                     "budget",
-                    "budget",
-                    "Budget",
-                    "Set a budget after reviewing recent expenditure.",
+                    kind = "budget",
+                    title = "Budget",
+                    body = "Set a budget after reviewing recent expenditure.",
                 ),
                 SpaceNode(
                     "option",
-                    "option",
-                    "Coorg",
-                    "Coffee estates, short walks and quiet stays.",
+                    kind = "option",
+                    title = "Coorg",
+                    body = "Coffee estates, short walks and quiet stays.",
                 ),
                 SpaceNode(
                     "option2",
-                    "option",
-                    "Chikmagalur",
-                    "Hill country with scenic drives and homestays.",
+                    kind = "option",
+                    title = "Chikmagalur",
+                    body = "Hill country with scenic drives and homestays.",
                 ),
                 SpaceNode(
                     "plan",
-                    "plan",
-                    "Weekend itinerary",
-                    "Leave Saturday morning. Return Sunday evening.",
+                    kind = "plan",
+                    title = "Weekend itinerary",
+                    body = "Leave Saturday morning. Return Sunday evening.",
                 ),
             ),
             listOf(
@@ -108,29 +108,17 @@ class SpacesUiTest {
     }
 
     @Test
-    fun navigationSelectsSpacesOnNarrowPhone() {
-        var destination by mutableStateOf(Destination.Home)
-        compose.mainClock.autoAdvance = false
+    fun libraryOpensSpacesOnNarrowPhone() {
+        var destination by mutableStateOf(Destination.Library)
         compose.setContent {
             VoxTheme(darkTheme = true) {
-                Box(Modifier.fillMaxSize()) {
-                    VoxBottomNav(
-                        null,
-                        null,
-                        {},
-                        destination = destination,
-                        onDestination = { destination = it },
-                        modifier = Modifier.width(320.dp),
-                    )
+                Box(Modifier.width(320.dp)) {
+                    `in`.voxagent.mobile.phoneui.Library({ destination = it }, core = false)
                 }
             }
         }
-        settle()
-        compose.onNodeWithContentDescription("Spaces").assertIsDisplayed().performClick()
-        settle()
+        compose.onNodeWithText("Spaces").performScrollTo().assertIsDisplayed().performClick()
         org.junit.Assert.assertEquals(Destination.Spaces, destination)
-        compose.onNodeWithContentDescription("Talk to Vox").assertIsDisplayed()
-        screenshot("navigation")
     }
 
     @Test
@@ -140,12 +128,12 @@ class SpacesUiTest {
         screenshot("empty")
         compose.onNodeWithText("Create a space").performClick()
         settle()
-        compose.onNodeWithText("Create space").assertIsNotEnabled()
+        compose.onNodeWithText("Create plan").assertIsNotEnabled()
         compose
             .onNode(hasSetTextAction() and hasText("What are you thinking about?"))
             .performTextInput("Compare quiet places nearby and plan a two-day trip.")
         settle()
-        compose.onNodeWithText("Create space").assertIsEnabled()
+        compose.onNodeWithText("Create plan").assertIsEnabled()
         screenshot("create")
     }
 
@@ -189,7 +177,7 @@ class SpacesUiTest {
         settle()
         compose.onNodeWithText("A quiet weekend").performClick()
         settle()
-        compose.onNodeWithText("This space is read-only.").assertIsDisplayed()
+        compose.onNodeWithText("This Plan is read-only.").assertIsDisplayed()
         compose.onNodeWithText("Reject").assertDoesNotExist()
         screenshot("committed")
     }
@@ -212,7 +200,7 @@ class SpacesUiTest {
                     ),
             )
         )
-        compose.onNodeWithContentDescription("Space chat").performClick()
+        compose.onNodeWithContentDescription("Plan chat").performClick()
         settle()
         compose
             .onNodeWithText("I’m comparing nearby destinations and a realistic budget.")
@@ -232,20 +220,20 @@ class SpacesUiTest {
         compose.onNodeWithText("Commit this plan?").assertIsDisplayed()
         compose
             .onNodeWithText(
-                "Create a collection and 1 planned timeline items from the completed plan and step cards. This space becomes read-only."
+                "Create a collection and 1 planned timeline items from the completed plan and step cards. This Plan becomes read-only."
             )
             .assertIsDisplayed()
         screenshot("commit")
     }
 
     @Test
-    fun libraryCardsAndDropConfirmationMatchDesktop() {
+    fun libraryCardsAndAbandonConfirmation() {
         show(SpacesUiState(spaces = listOf(space), loading = false))
         compose.onNodeWithText(space.title).assertIsDisplayed()
         screenshot("library")
         compose.onNodeWithContentDescription("Drop ${space.title}").performClick()
         settle()
-        compose.onNodeWithText("Drop this space?").assertIsDisplayed()
+        compose.onNodeWithText("Abandon this Plan?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         settle()
         compose.onNodeWithText(space.title).assertIsDisplayed()

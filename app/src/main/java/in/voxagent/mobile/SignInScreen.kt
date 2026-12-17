@@ -1,108 +1,97 @@
 package `in`.voxagent.mobile
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import `in`.voxagent.mobile.ui.VoxAtmosphereBackground
+import `in`.voxagent.mobile.phoneui.VoiceArt
+import `in`.voxagent.mobile.ui.VoxDarkScreen
 import `in`.voxagent.mobile.ui.VoxLogo
-import `in`.voxagent.mobile.ui.VoxPrimaryButton
-import `in`.voxagent.mobile.ui.theme.CoralPulse
-import `in`.voxagent.mobile.ui.theme.GraphiteDark
-import `in`.voxagent.mobile.ui.theme.Mist
-import `in`.voxagent.mobile.ui.theme.VoxSpaceGroteskFontFamily
+import `in`.voxagent.mobile.ui.theme.*
 
 @Composable
-internal fun SignInScreen(statusMessage: String, onSignIn: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        VoxAtmosphereBackground(showGlow = true, noiseOpacity = 0.22f)
-        SignInContent(statusMessage = statusMessage, onSignIn = onSignIn)
-    }
-}
-
-@Composable
-internal fun SignInContent(statusMessage: String, onSignIn: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(modifier = Modifier.fillMaxHeight(0.25f))
-        VoxLogo(modifier = Modifier.offset(y = (-20).dp), size = 80.dp, animated = true)
-
-        Column(
-            modifier = Modifier.offset(y = (-18).dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Vox",
-                    color = Mist,
-                    fontFamily = VoxSpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 36.sp,
+internal fun SignInScreen(statusMessage: String, onSignIn: () -> Unit, busy: Boolean = false) =
+    VoxDarkScreen {
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF10142A), Color(0xFF080B15), Color(0xFF111629))
+                    )
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier =
-                        Modifier.clip(RoundedCornerShape(50))
-                            .background(androidx.compose.ui.graphics.Color(0xFF3A1418))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                .safeDrawingPadding()
+        ) {
+            val height = maxHeight
+            Column(
+                Modifier.widthIn(max = 540.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = height)
+                    .padding(vertical = 24.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 26.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    VoxLogo(size = 36.dp, color = Color.White)
+                    Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "MOBILE",
-                        color = Mist,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.sp,
+                        "Vox",
+                        color = Color.White,
+                        fontFamily = VoxSpaceGroteskFontFamily,
+                        fontSize = 28.sp,
                     )
                 }
-            }
-            Text(
-                text =
-                    "Talk to your agent, manage tasks, and work with your data — all in one place.",
-                color = GraphiteDark,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-            if (statusMessage.isNotEmpty()) {
-                Text(text = statusMessage, color = CoralPulse, textAlign = TextAlign.Center)
-            }
-            VoxPrimaryButton(
-                text = "Continue with Google",
-                icon = {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_google),
-                        contentDescription = null,
+                VoiceArt(Modifier.fillMaxWidth().height((height * .34f).coerceIn(110.dp, 320.dp)))
+                Column(
+                    Modifier.padding(horizontal = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        "Your day,\nin conversation.",
+                        color = Color.White,
+                        fontFamily = VoxSpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 40.sp,
+                        lineHeight = 44.sp,
+                        letterSpacing = (-1).sp,
                     )
-                },
-                onClick = onSignIn,
-            )
+                    Text(
+                        "Ask Vox what’s next, revisit a meeting or pick up a task on the go.",
+                        color = Color(0xFFBBC5DF),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    if (statusMessage.isNotBlank()) Text(statusMessage, color = Color(0xFFFFB4A9))
+                    Button(
+                        onClick = onSignIn,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF10142A),
+                            ),
+                    ) {
+                        if (busy)
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else
+                            Image(painterResource(R.drawable.ic_google), null, Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            if (busy) "Signing in…" else "Continue with Google",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+            }
         }
     }
-}

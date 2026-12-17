@@ -28,9 +28,6 @@ import androidx.compose.ui.unit.sp
 import `in`.voxagent.mobile.spans.DaySummary
 import `in`.voxagent.mobile.spans.categoryStyle
 import `in`.voxagent.mobile.spans.monthGridDays
-import `in`.voxagent.mobile.ui.theme.BorderSubtle
-import `in`.voxagent.mobile.ui.theme.Mist
-import `in`.voxagent.mobile.ui.theme.SmokeDark
 import java.time.LocalDate
 
 private val WEEKDAYS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
@@ -48,7 +45,7 @@ fun MonthGrid(
             WEEKDAYS.forEach {
                 Text(
                     it.uppercase(),
-                    color = SmokeDark,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.weight(1f),
@@ -73,12 +70,18 @@ fun MonthGrid(
                         Box(
                             Modifier.size(28.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (day == today) BorderSubtle else Color.Transparent),
+                                .background(
+                                    if (day == today)
+                                        androidx.compose.material3.MaterialTheme.colorScheme
+                                            .primaryContainer
+                                    else Color.Transparent
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 day.dayOfMonth.toString(),
-                                color = Mist,
+                                color =
+                                    androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight =
                                     if (day == today) FontWeight.Bold else FontWeight.Medium,
@@ -97,7 +100,9 @@ fun MonthGrid(
                         if (summary != null)
                             Text(
                                 summary.count.toString(),
-                                color = SmokeDark,
+                                color =
+                                    androidx.compose.material3.MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
                                 fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace,
                             )

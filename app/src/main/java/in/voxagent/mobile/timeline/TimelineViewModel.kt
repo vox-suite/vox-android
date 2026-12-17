@@ -30,10 +30,7 @@ data class TimelineUi(
     val dayCounts: Map<LocalDate, DaySummary> = emptyMap(),
     val hasMore: Boolean = false,
     val filter: `in`.voxagent.mobile.control.TimelineFilter? = null,
-    val frontiers: Map<LocalDate, Long> = emptyMap(),
     val moreDays: List<LocalDate> = emptyList(),
-    val before: Int = 2,
-    val after: Int = 2,
     val groups: List<`in`.voxagent.mobile.contracts.TimelineGroup> = emptyList(),
     val groupValue: String? = null,
     val loading: Boolean = true,
@@ -54,10 +51,7 @@ data class TimelineUi(
                 }
             }
                 ?: when (mode) {
-                    ViewMode.Day ->
-                        List(before + after + 1) {
-                            anchor.minusDays(before.toLong()).plusDays(it.toLong())
-                        }
+                    ViewMode.Day -> listOf(anchor)
                     ViewMode.Week -> List(7) { anchor.plusDays(it.toLong()) }
                     ViewMode.Month ->
                         List(anchor.lengthOfMonth()) {
@@ -86,8 +80,6 @@ class TimelineViewModel(
             it.copy(
                 filter = filter,
                 mode = ViewMode.Day,
-                before = 2,
-                after = 2,
                 anchor =
                     filter?.let { f ->
                         Instant.parse(f.startAt)
@@ -167,14 +159,11 @@ class TimelineViewModel(
         _ui.update { s ->
             val anchor =
                 when (mode) {
-                    ViewMode.Day -> s.anchor
-                    ViewMode.Week -> weekStart(s.anchor)
-                    ViewMode.Month -> s.anchor.withDayOfMonth(1)
+                    ViewMode.Day -> s.selectedDay
+                    ViewMode.Week -> weekStart(s.selectedDay)
+                    ViewMode.Month -> s.selectedDay.withDayOfMonth(1)
                 }
-            val week = List(7) { anchor.plusDays(it.toLong()) }
-            val selected =
-                if (mode == ViewMode.Week && s.selectedDay !in week) anchor else s.selectedDay
-            s.copy(mode = mode, anchor = anchor, selectedDay = selected)
+            s.copy(mode = mode, anchor = anchor)
         }
         reload()
     }
@@ -191,7 +180,7 @@ class TimelineViewModel(
                     ViewMode.Week -> s.anchor.plusDays(7 * direction)
                     ViewMode.Month -> s.anchor.plusMonths(direction)
                 }
-            s.copy(anchor = anchor, selectedDay = anchor, before = 2, after = 2, filter = null)
+            s.copy(anchor = anchor, selectedDay = anchor, filter = null)
         }
         reload()
     }
@@ -205,15 +194,13 @@ class TimelineViewModel(
                     ViewMode.Week -> weekStart(today)
                     ViewMode.Month -> today.withDayOfMonth(1)
                 }
-            s.copy(anchor = anchor, selectedDay = today, before = 2, after = 2, filter = null)
+            s.copy(anchor = anchor, selectedDay = today, filter = null)
         }
         reload()
     }
 
     fun openDay(day: LocalDate) {
-        _ui.update {
-            it.copy(mode = ViewMode.Day, anchor = day, selectedDay = day, before = 2, after = 2)
-        }
+        _ui.update { it.copy(mode = ViewMode.Day, anchor = day, selectedDay = day) }
         reload()
     }
 
@@ -233,21 +220,9 @@ class TimelineViewModel(
                 .flatMap { it.items }
                 .distinctBy { it.event.id }
                 .map { item ->
-                    val event = item.event
-                    Span(
-                        id = event.id,
-                        title = event.title,
-                        notes = event.summary.orEmpty(),
-                        category =
-                            state.groups.firstOrNull { it.id == event.group_id }?.value
-                                ?: "personal",
-                        source = item.evidence.firstOrNull()?.source_type ?: "timeline",
-                        status = `in`.voxagent.mobile.spans.SpanStatus.Done,
-                        startAt = event.occurred_at,
-                        endAt = event.ended_at,
-                        data = event.content,
-                        createdAt = event.created_at,
-                        version = event.revision.toInt(),
+                    item.asSpan(
+                        state.groups.firstOrNull { it.id == item.event.group_id }?.value
+                            ?: "personal"
                     )
                 }
         val counts =
@@ -268,23 +243,10 @@ class TimelineViewModel(
                     }
                 }
                 .toMap()
-        val frontiers =
-            days
-                .mapNotNull { day ->
-                    store.entry(scope, day).let { entry ->
-                        if (entry.cursor == null) null
-                        else
-                            entry.items.lastOrNull()?.event?.occurred_at?.let {
-                                day to Instant.parse(it).toEpochMilli()
-                            }
-                    }
-                }
-                .toMap()
         _ui.update {
             it.copy(
                 spans = spans,
                 dayCounts = counts,
-                frontiers = frontiers,
                 moreDays = days.filter { store.entry(scope, it).cursor != null },
                 hasMore = entries.any { it.cursor != null },
                 error = entries.firstOrNull { it.error.isNotEmpty() }?.error.orEmpty(),
@@ -294,16 +256,6 @@ class TimelineViewModel(
 
     private fun visibleDays(state: TimelineUi) =
         if (state.mode == ViewMode.Month) monthGridDays(state.anchor) else state.days
-
-    fun extend(left: Boolean) {
-        val s = _ui.value
-        if (s.filter != null || s.mode != ViewMode.Day || s.days.size >= 30 || s.loading) return
-        val amount = minOf(3, 30 - s.days.size)
-        _ui.update {
-            if (left) it.copy(before = it.before + amount) else it.copy(after = it.after + amount)
-        }
-        reload()
-    }
 
     fun reload() {
         if (!TimelinePersistence.active(generation)) return
@@ -391,27 +343,14 @@ class TimelineViewModel(
         filteredCursor = page.next_cursor
         val spans =
             filteredItems.map { item ->
-                val event = item.event
-                Span(
-                    id = event.id,
-                    title = event.title,
-                    notes = event.summary.orEmpty(),
-                    category =
-                        state.groups.firstOrNull { it.id == event.group_id }?.value ?: "finance",
-                    source = item.evidence.firstOrNull()?.source_type ?: "timeline",
-                    status = `in`.voxagent.mobile.spans.SpanStatus.Done,
-                    startAt = event.occurred_at,
-                    endAt = event.ended_at,
-                    data = event.content,
-                    createdAt = event.created_at,
-                    version = event.revision.toInt(),
+                item.asSpan(
+                    state.groups.firstOrNull { it.id == item.event.group_id }?.value ?: "finance"
                 )
             }
         _ui.update {
             it.copy(
                 spans = spans,
                 dayCounts = emptyMap(),
-                frontiers = emptyMap(),
                 moreDays = if (filteredCursor != null) listOf(it.anchor) else emptyList(),
                 hasMore = filteredCursor != null,
             )
@@ -429,6 +368,5 @@ class TimelineViewModel(
 
     override fun onCleared() {
         TimelinePersistence.unregister(store)
-        super.onCleared()
     }
 }

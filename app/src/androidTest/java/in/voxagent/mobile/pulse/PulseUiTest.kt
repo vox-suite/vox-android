@@ -2,7 +2,6 @@ package `in`.voxagent.mobile.pulse
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -68,7 +67,7 @@ class PulseUiTest {
     fun emptyPulseHasAddAction() {
         show(PulseUiState(loading = false))
         compose.onNodeWithText("Your life, as a living chart.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Add to Pulse").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add to Insights").assertIsDisplayed()
         screenshot("empty")
     }
 
@@ -122,46 +121,30 @@ class PulseUiTest {
     }
 
     @Test
-    fun pulseAndSingleConnectionsShortcutFitNarrowNavigation() {
-        var destination by mutableStateOf(Destination.Home)
-        compose.mainClock.autoAdvance = false
+    fun libraryOpensPulseOnNarrowPhone() {
+        var destination by mutableStateOf(Destination.Library)
         compose.setContent {
             VoxTheme(darkTheme = true) {
-                Box(Modifier.fillMaxSize()) {
-                    PulseContent(PulseUiState(loading = false), vm)
-                    VoxBottomNav(
-                        null,
-                        null,
-                        {},
-                        destination = destination,
-                        onDestination = { destination = it },
-                        modifier = Modifier.width(320.dp).align(Alignment.BottomStart),
-                    )
+                Box(Modifier.width(320.dp)) {
+                    `in`.voxagent.mobile.phoneui.Library({ destination = it }, core = false)
                 }
             }
         }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(1000)
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Pulse").assertIsDisplayed().performClick()
-        assertEquals(Destination.Pulse, destination)
-        compose.onNodeWithContentDescription("Connected Apps").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Talk to Vox").assertIsDisplayed()
-        screenshot("navigation")
+        compose.onNodeWithText("Pulse").performScrollTo().assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(Destination.Pulse, destination)
     }
 
     @Test
     fun profileKeepsPermissionsWithoutDuplicateConnections() {
         compose.setContent {
             VoxTheme(darkTheme = true) {
-                VoxProfileSheet(
-                    "Test User",
-                    "fixture@example.com",
-                    null,
+                `in`.voxagent.mobile.phoneui.Profile(
+                    `in`.voxagent.mobile.auth.UserProfile("Test User", "fixture@example.com"),
+                    {},
                     true,
+                    null,
                     {},
                     {},
-                    onReviewPermissions = {},
                 )
             }
         }

@@ -1,7 +1,7 @@
 package `in`.voxagent.mobile
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -29,19 +30,37 @@ import `in`.voxagent.mobile.ui.PermissionsScreen
 import `in`.voxagent.mobile.ui.PhoneVerificationFlow
 import kotlinx.coroutines.launch
 
-@SuppressLint("InlinedApi")
 @Composable
 fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
     val scope = rememberCoroutineScope()
-    var signedIn by remember { mutableStateOf(authManager.currentToken() != null) }
+    var sessionToken by remember { mutableStateOf(authManager.currentToken()) }
+    val signedIn = sessionToken != null
+    var restoring by remember { mutableStateOf(!signedIn && authManager.canRenew()) }
+    LaunchedEffect(signedIn) {
+        if (restoring) {
+            if (authManager.renew()) sessionToken = authManager.currentToken()
+            restoring = false
+        } else if (signedIn && authManager.canRenew()) {
+            while (signedIn) {
+                kotlinx.coroutines.delay(authManager.untilRenewal().coerceAtLeast(1000L))
+                if (!authManager.renew()) {
+                    if (authManager.currentToken() == null) {
+                        sessionToken = null
+                        break
+                    }
+                    kotlinx.coroutines.delay(15000L)
+                } else sessionToken = authManager.currentToken()
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         VoxHttp.unauthorized.collect {
             authManager.signOut()
-            signedIn = false
+            sessionToken = null
         }
     }
-    var phoneStatus by remember { mutableStateOf<PhoneStatus?>(null) }
-    var phoneVerifySkipped by remember { mutableStateOf(false) }
+    var phoneStatus by remember(signedIn) { mutableStateOf<PhoneStatus?>(null) }
+    var phoneVerifySkipped by remember(signedIn) { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
@@ -63,11 +82,11 @@ fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
                 PackageManager.PERMISSION_GRANTED
         )
     }
-    var permissionsPromptOpen by rememberSaveable { mutableStateOf(true) }
+    val preferences = remember(activity) { activity.getPreferences(Context.MODE_PRIVATE) }
+    var permissionsPromptOpen by rememberSaveable {
+        mutableStateOf(!preferences.getBoolean("permissions_reviewed", false))
+    }
     var permissionsPromptForced by rememberSaveable { mutableStateOf(false) }
-    var permissionsPromptBusy by remember { mutableStateOf(false) }
-    var permissionsPromptError by remember { mutableStateOf("") }
-
     val runtimePermissionsLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             result ->
@@ -97,21 +116,27 @@ fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
         runCatching { PhoneApi.status(token) }.onSuccess { phoneStatus = it }
     }
 
+    if (restoring) {
+        androidx.compose.material3.LinearProgressIndicator()
+        return
+    }
     if (!signedIn) {
         SignInScreen(
             statusMessage = statusMessage,
+            busy = busy,
             onSignIn = {
                 scope.launch {
+                    busy = true
                     val result = authManager.signIn()
-                    signedIn = result.isSuccess
+                    busy = false
+                    if (result.isSuccess) sessionToken = authManager.currentToken()
                     statusMessage =
                         if (result.isSuccess) {
                             ""
                         } else {
                             val error = result.exceptionOrNull()
                             if (error is AuthError) error.message ?: "Sign-in failed"
-                            else
-                                "Sign-in failed: ${error?.let { it::class.simpleName }}: ${error?.message}"
+                            else "Couldn’t sign in. Check your connection and try again."
                         }
                 }
             },
@@ -141,25 +166,10 @@ fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
         if (allPermissionsSet && !permissionsPromptForced) permissionsPromptOpen = false
     }
 
-    if (
-        permissionsPromptOpen &&
-            (permissionsPromptForced || !allPermissionsSet)
-    ) {
-        fun saving(block: suspend (String) -> Unit) {
-            val token = authManager.currentToken() ?: return
-            permissionsPromptBusy = true
-            permissionsPromptError = ""
-            scope.launch {
-                runCatching { block(token) }
-                    .onFailure { permissionsPromptError = "Couldn't save: $it" }
-                permissionsPromptBusy = false
-            }
-        }
+    if (permissionsPromptOpen && (permissionsPromptForced || !allPermissionsSet)) {
         PermissionsScreen(
             micOn = micGranted,
             locationOn = locationPermissionGranted,
-            busy = permissionsPromptBusy,
-            errorMessage = permissionsPromptError,
             onToggleMic = { on ->
                 if (on) {
                     runtimePermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
@@ -181,16 +191,16 @@ fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
             },
             onOpenSettings = { openAppSettings(activity) },
             onAllowAll = {
-                saving { token ->
-                    val wanted = buildList {
-                        add(Manifest.permission.RECORD_AUDIO)
-                        add(Manifest.permission.ACCESS_FINE_LOCATION)
-                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    }
-                    runtimePermissionsLauncher.launch(wanted.toTypedArray())
-                }
+                runtimePermissionsLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.RECORD_AUDIO,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    )
+                )
             },
             onClose = {
+                preferences.edit { putBoolean("permissions_reviewed", true) }
                 permissionsPromptOpen = false
                 permissionsPromptForced = false
             },
@@ -214,22 +224,24 @@ fun AppRoot(authManager: AuthManager, activity: ComponentActivity) {
     }
 
     HomeScreen(
-        token = authManager.currentToken(),
+        token = sessionToken,
         userProfile = userProfileState,
         locationPermissionGranted = locationPermissionGranted,
         onSignOut = {
             authManager.signOut()
-            signedIn = false
+            sessionToken = null
         },
         onSyncProfile = {
-            scope.launch {
-                authManager.signIn().onSuccess { userProfileState = authManager.userProfile() }
-            }
+            scope.launch { authManager.tryRefreshProfile()?.let { userProfileState = it } }
         },
         onReviewPermissions = {
             permissionsPromptForced = true
             permissionsPromptOpen = true
         },
         permissionsAllSet = allPermissionsSet,
+        verifyForVoice =
+            if (currentPhone?.phone_verified == false) {
+                { phoneVerifySkipped = false }
+            } else null,
     )
 }

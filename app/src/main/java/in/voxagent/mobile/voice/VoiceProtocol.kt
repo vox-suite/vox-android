@@ -32,7 +32,7 @@ sealed class VoiceServerMessage {
     @Serializable
     @SerialName("connected")
     data class Connected(
-        val session_id: String,
+        val session_id: String? = null,
         val audio_format: String,
         val sample_rate: Int,
         val input_mode: String = "",
@@ -41,20 +41,20 @@ sealed class VoiceServerMessage {
             audio_format == "mulaw" &&
                 sample_rate == 8000 &&
                 input_mode == "stream" &&
-                session_id.isNotBlank()
+                (session_id == null || session_id.isNotBlank())
     }
 
     @Serializable
     @SerialName("audio_start")
-    data class AudioStart(val generation: Long, val audio_kind: String) : VoiceServerMessage()
+    data class AudioStart(val generation: Long, val audio_kind: String = "") : VoiceServerMessage()
 
     @Serializable
     @SerialName("mark")
-    data class Mark(val name: String, val generation: Long) : VoiceServerMessage()
+    data class Mark(val name: String, val generation: Long = 0) : VoiceServerMessage()
 
     @Serializable
     @SerialName("clear")
-    data class Clear(val generation: Long) : VoiceServerMessage()
+    data class Clear(val generation: Long = 0) : VoiceServerMessage()
 
     @Serializable
     @SerialName("error")

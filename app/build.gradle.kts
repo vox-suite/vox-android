@@ -113,5 +113,4 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("androidx.security:security-crypto:1.1.0")
 
-    implementation("dev.chrisbanes.haze:haze:1.5.3")
 }

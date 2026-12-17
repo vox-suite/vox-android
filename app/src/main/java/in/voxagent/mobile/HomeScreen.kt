@@ -2,43 +2,25 @@ package `in`.voxagent.mobile
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.repeatOnLifecycle
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import `in`.voxagent.mobile.auth.UserProfile
-import `in`.voxagent.mobile.connections.ConnectionsScreen
-import `in`.voxagent.mobile.map.MissionMapBackground
-import `in`.voxagent.mobile.pulse.PulseScreen
-import `in`.voxagent.mobile.spaces.SpacesScreen
-import `in`.voxagent.mobile.timeline.TimelineScreen
+import `in`.voxagent.mobile.control.*
+import `in`.voxagent.mobile.control.AppDeviceLink
+import `in`.voxagent.mobile.phoneui.*
 import `in`.voxagent.mobile.ui.Destination
-import `in`.voxagent.mobile.ui.TalkState
 import `in`.voxagent.mobile.ui.VoxBottomNav
-import `in`.voxagent.mobile.ui.VoxProfileSheet
-import `in`.voxagent.mobile.ui.voxGrain
-import `in`.voxagent.mobile.voice.VoiceSession
-import `in`.voxagent.mobile.voice.VoiceStatus
+import `in`.voxagent.mobile.voice.*
+import `in`.voxagent.mobile.voice.VoiceEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,41 +33,35 @@ internal fun HomeScreen(
     onSyncProfile: (() -> Unit)? = null,
     onReviewPermissions: (() -> Unit)? = null,
     permissionsAllSet: Boolean = false,
+    verifyForVoice: (() -> Unit)? = null,
 ) {
     val latestToken by rememberUpdatedState(token)
     val voiceContext = LocalContext.current
-    val control = remember(token) { `in`.voxagent.mobile.control.AppControlState() }
+    val control = remember { AppControlState() }
     val appContext by control.context.collectAsState()
-    val destination =
-        when (appContext.page) {
-            "timeline" -> Destination.Timeline
-            "spaces" -> Destination.Spaces
-            "projects" -> Destination.Projects
-            "pulse" -> Destination.Pulse
-            "connections" -> Destination.Connections
-            "updates" -> Destination.Updates
+    var savedRoute by rememberSaveable { mutableStateOf("agent") }
+    LaunchedEffect(control) { control.navigate(savedRoute) }
+    LaunchedEffect(appContext.page) { savedRoute = control.context.value.page }
+    val destination = Destination.from(appContext.page)
+    var profileParent by rememberSaveable { mutableStateOf(Destination.Library) }
+    fun navigate(page: Destination) {
+        if (page == Destination.Profile) profileParent = destination
+        control.navigate(page.route)
+    }
+    val parent =
+        when (destination) {
+            Destination.Profile -> profileParent
+            Destination.Meetings,
+            Destination.Map,
+            Destination.Connections,
+            Destination.Updates,
+            Destination.Projects,
+            Destination.Pulse,
+            Destination.Spaces -> Destination.Library
             else -> Destination.Home
         }
-    fun navigate(destination: Destination) =
-        control.navigate(
-            when (destination) {
-                Destination.Timeline -> "timeline"
-                Destination.Spaces -> "spaces"
-                Destination.Projects -> "projects"
-                Destination.Pulse -> "pulse"
-                Destination.Connections -> "connections"
-                Destination.Updates -> "updates"
-                else -> "agent"
-            }
-        )
-    val deviceLink =
-        remember(control) {
-            `in`.voxagent.mobile.control.AppDeviceLink(voiceContext, control) { latestToken }
-        }
-    var sheet by remember { mutableStateOf<`in`.voxagent.mobile.spans.Span?>(null) }
-    var showProfileSheet by remember { mutableStateOf(false) }
-    val hazeState = remember { HazeState() }
-
+    BackHandler(destination != Destination.Home) { navigate(parent) }
+    val deviceLink = remember(control) { AppDeviceLink(voiceContext, control) { latestToken } }
     val voiceSession =
         remember(deviceLink) { VoiceSession(voiceContext) { deviceLink.awaitDevice() } }
     var voiceStatus by remember { mutableStateOf(VoiceStatus.IDLE) }
@@ -93,15 +69,8 @@ internal fun HomeScreen(
     val voiceSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val permissionScope = androidx.compose.runtime.rememberCoroutineScope()
-    var recordAudioGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(voiceContext, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
     val recordAudioLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            recordAudioGranted = granted
             if (granted) voiceSession.start()
             else
                 permissionScope.launch {
@@ -125,7 +94,7 @@ internal fun HomeScreen(
     }
     LaunchedEffect(lifecycleOwner, deviceLink) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            deviceLink.start()
+            if (!usesCore) deviceLink.start()
             try {
                 kotlinx.coroutines.awaitCancellation()
             } finally {
@@ -135,8 +104,7 @@ internal fun HomeScreen(
     }
     LaunchedEffect(voiceSession) {
         voiceSession.events.collect { event ->
-            if (event is `in`.voxagent.mobile.voice.VoiceEvent.Error)
-                voiceSnackbar.showSnackbar(event.message)
+            if (event is VoiceEvent.Error) voiceSnackbar.showSnackbar(event.message)
         }
     }
     LaunchedEffect(voiceStatus) { if (voiceStatus != VoiceStatus.ACTIVE) voiceMuted = false }
@@ -151,151 +119,59 @@ internal fun HomeScreen(
         voxSpeaking = false
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        `in`.voxagent.mobile.control.LocalAppControl provides control
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
-                MissionMapBackground(
-                    modifier = Modifier.fillMaxSize(),
-                    locationPermissionGranted = locationPermissionGranted,
-                    token = { latestToken },
-                    callActive = voiceStatus == VoiceStatus.ACTIVE,
-                    voxSpeaking = voxSpeaking,
-                )
+    val inCall = voiceStatus == VoiceStatus.ACTIVE || voiceStatus == VoiceStatus.CONNECTING
+    fun talk() {
+        if (inCall) return
+        if (verifyForVoice != null) return verifyForVoice()
+        if (
+            ContextCompat.checkSelfPermission(voiceContext, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+            voiceSession.start()
+        else recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
-                Box(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .voxGrain(
-                                opacity = 0.05f,
-                                blendMode = BlendMode.SrcOver,
-                                tileSize = 140.dp,
-                            )
-                )
-            }
-
-            if (destination == Destination.Timeline && token != null) {
-                TimelineScreen(
-                    token = { latestToken },
-                    bottomInset = 88.dp,
-                    onOpenSpan = { sheet = it },
-                )
-                sheet?.let { event ->
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { sheet = null },
-                        title = { androidx.compose.material3.Text(event.title) },
-                        text = {
-                            androidx.compose.material3.Text(
-                                event.notes + "\n" + (event.data?.toString() ?: "")
-                            )
+    CompositionLocalProvider(LocalAppControl provides control) {
+        Scaffold(
+            modifier = Modifier.imePadding(),
+            snackbarHost = { SnackbarHost(voiceSnackbar) },
+            bottomBar = {
+                if (inCall) {
+                    VoiceControls(
+                        voiceStatus,
+                        voiceMuted,
+                        voxSpeaking,
+                        onMute = {
+                            voiceMuted = !voiceMuted
+                            voiceSession.setMuted(voiceMuted)
                         },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = { sheet = null }) {
-                                androidx.compose.material3.Text("Close")
-                            }
-                        },
+                        onStop = voiceSession::stop,
+                        onSend = voiceSession::sendText,
+                        modifier = Modifier.navigationBarsPadding(),
                     )
-                }
-            }
-
-            if (destination == Destination.Updates && token != null) {
-                `in`.voxagent.mobile.updates.UpdatesScreen(
-                    token = { latestToken },
-                    bottomInset = 88.dp,
-                )
-            }
-            if (destination == Destination.Pulse && token != null) {
-                PulseScreen(token = { latestToken }, bottomInset = 88.dp)
-            }
-
-            if (destination == Destination.Spaces && token != null) {
-                SpacesScreen(token = { latestToken }, bottomInset = 88.dp)
-            }
-
-            if (destination == Destination.Projects && token != null) {
-                `in`.voxagent.mobile.projects.ProjectsScreen(
-                    token = { latestToken },
-                    bottomInset = 88.dp,
-                )
-            }
-
-            if (destination == Destination.Connections && token != null) {
-                ConnectionsScreen(
-                    token = { latestToken },
-                    bottomInset = 88.dp,
-                    onBack = { navigate(Destination.Home) },
-                )
-            }
-
-            if (voiceStatus == VoiceStatus.ACTIVE || voiceStatus == VoiceStatus.CONNECTING) {
-                `in`.voxagent.mobile.voice.VoiceControls(
-                    status = voiceStatus,
-                    muted = voiceMuted,
-                    speaking = voxSpeaking,
-                    onMute = {
-                        voiceMuted = !voiceMuted
-                        voiceSession.setMuted(voiceMuted)
+                } else VoxBottomNav(destination, ::navigate, ::talk)
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                val account = token ?: return@Box
+                PhonePages(
+                    destination,
+                    account,
+                    userProfile,
+                    locationPermissionGranted,
+                    permissionsAllSet,
+                    ::navigate,
+                    { navigate(parent) },
+                    ::talk,
+                    onSyncProfile,
+                    onReviewPermissions,
+                    {
+                        voiceSession.stop()
+                        deviceLink.stop()
+                        onSignOut()
                     },
-                    onStop = { voiceSession.stop() },
-                    onSend = { voiceSession.sendText(it) },
-                    modifier =
-                        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
                 )
             }
-            androidx.compose.material3.SnackbarHost(
-                hostState = voiceSnackbar,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp),
-            )
-
-            VoxBottomNav(
-                destination = destination,
-                onDestination = { navigate(it) },
-                talkState =
-                    when (voiceStatus) {
-                        VoiceStatus.CONNECTING -> TalkState.Connecting
-                        VoiceStatus.ACTIVE -> TalkState.Active
-                        VoiceStatus.ERROR -> TalkState.Error
-                        VoiceStatus.IDLE -> TalkState.Idle
-                    },
-                onTalkClick = {
-                    when (voiceStatus) {
-                        VoiceStatus.IDLE,
-                        VoiceStatus.ERROR -> {
-                            if (recordAudioGranted) {
-                                voiceSession.start()
-                            } else {
-                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                        VoiceStatus.ACTIVE,
-                        VoiceStatus.CONNECTING -> voiceSession.stop()
-                    }
-                },
-                avatarUrl = userProfile.avatarUrl,
-                displayName = userProfile.displayName,
-                onAvatarClick = { showProfileSheet = true },
-                hazeState = hazeState,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-
-            VoxProfileSheet(
-                displayName = userProfile.displayName,
-                email = userProfile.email,
-                avatarUrl = userProfile.avatarUrl,
-                visible = showProfileSheet,
-                hazeState = hazeState,
-                onDismiss = { showProfileSheet = false },
-                onSignOut = {
-                    voiceSession.stop()
-                    deviceLink.stop()
-                    onSignOut()
-                },
-                onSyncProfile = onSyncProfile,
-                onReviewPermissions = onReviewPermissions,
-                permissionsAllSet = permissionsAllSet,
-                onOpenProjects = { navigate(Destination.Projects) },
-            )
         }
     }
 }

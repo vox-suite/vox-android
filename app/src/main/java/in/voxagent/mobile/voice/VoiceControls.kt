@@ -1,26 +1,16 @@
 package `in`.voxagent.mobile.voice
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
-import `in`.voxagent.mobile.ui.theme.BorderSubtle
-import `in`.voxagent.mobile.ui.theme.Obsidian
-import `in`.voxagent.mobile.ui.theme.PureWhite
 
 @Composable
 fun VoiceControls(
@@ -33,58 +23,74 @@ fun VoiceControls(
     modifier: Modifier = Modifier,
 ) {
     var text by remember { mutableStateOf("") }
-    var sendFailed by remember { mutableStateOf(false) }
-    Surface(
-        modifier = modifier,
-        color = Obsidian.copy(alpha = 0.96f),
-        contentColor = PureWhite,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, BorderSubtle),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    var typing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val active = status == VoiceStatus.ACTIVE
+    Surface(modifier = modifier, tonalElevation = 4.dp) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
-                        status == VoiceStatus.CONNECTING -> "Connecting to Vox…"
-                        muted -> "Microphone muted"
+                        !active -> "Connecting…"
+                        muted -> "Mic muted"
                         speaking -> "Vox is speaking"
-                        else -> "Vox is listening"
-                    }
-                )
-                TextButton(onClick = onStop) { Text("End call") }
-            }
-            if (status == VoiceStatus.ACTIVE) {
-                TextButton(onClick = onMute) {
-                    Text(if (muted) "Unmute microphone" else "Mute microphone")
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = {
-                        if (it.length <= 2000) {
-                            text = it
-                            sendFailed = false
-                        }
+                        else -> "Listening"
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    Modifier.weight(1f).padding(horizontal = 6.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (active) {
+                    IconToggleButton(typing, { typing = it }) {
+                        Icon(Icons.Outlined.Keyboard, "Type to Vox")
+                    }
+                    IconButton(onClick = onMute) {
+                        Icon(
+                            if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                            if (muted) "Unmute microphone" else "Mute microphone",
+                        )
+                    }
+                }
+                FilledIconButton(
+                    onClick = onStop,
+                    modifier = Modifier.size(52.dp),
+                    colors =
+                        IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        ),
+                ) {
+                    Icon(Icons.Outlined.CallEnd, "End call")
+                }
+            }
+            if (typing && active)
+                OutlinedTextField(
+                    text,
+                    {
+                        text = it.take(2000)
+                        failed = false
+                    },
+                    Modifier.fillMaxWidth(),
                     label = { Text("Type to Vox") },
                     singleLine = true,
-                    isError = sendFailed,
+                    isError = failed,
+                    supportingText =
+                        if (failed) {
+                            { Text("Couldn’t send. Try again.") }
+                        } else null,
                     trailingIcon = {
-                        TextButton(
-                            onClick = {
-                                if (onSend(text.trim())) {
-                                    text = ""
-                                    sendFailed = false
-                                } else sendFailed = true
-                            },
+                        IconButton(
                             enabled = text.isNotBlank(),
+                            onClick = {
+                                failed = !onSend(text.trim())
+                                if (!failed) text = ""
+                            },
                         ) {
-                            Text("Send")
+                            Icon(Icons.AutoMirrored.Outlined.Send, "Send")
                         }
                     },
                 )
-                if (sendFailed) Text("Could not send. Try again.")
-            }
         }
     }
 }

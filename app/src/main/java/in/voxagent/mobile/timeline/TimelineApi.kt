@@ -6,8 +6,16 @@ import `in`.voxagent.mobile.net.VoxJson
 import kotlinx.serialization.encodeToString
 
 object TimelineApi {
+    private val base =
+        if (`in`.voxagent.mobile.usesCore) "/v1/connector-accounts/timeline" else "/v1/timeline"
+
+    internal suspend fun transaction(token: String, id: String): Transaction =
+        VoxJson.decodeFromString(
+            VoxHttp.getJson("$base/events/${java.util.UUID.fromString(id)}/transaction", token)
+        )
+
     suspend fun groups(token: String): List<TimelineGroup> =
-        VoxJson.decodeFromString(VoxHttp.getJson("/v1/timeline/groups", token))
+        VoxJson.decodeFromString(VoxHttp.getJson("$base/groups", token))
 
     suspend fun query(
         token: String,
@@ -18,7 +26,7 @@ object TimelineApi {
     ): TimelinePage =
         VoxJson.decodeFromString(
             VoxHttp.postJson(
-                "/v1/timeline/events/query",
+                "$base/events/query",
                 VoxJson.encodeToString(
                     TimelineQuery(
                         start_at = from,
@@ -39,7 +47,7 @@ object TimelineApi {
     ): TimelinePage =
         VoxJson.decodeFromString(
             VoxHttp.postJson(
-                "/v1/timeline/events/query",
+                "$base/events/query",
                 VoxJson.encodeToString(
                     TimelineQuery(
                         start_at = filter.startAt,
@@ -65,7 +73,7 @@ object TimelineApi {
     ): TimelineDaysResponse =
         VoxJson.decodeFromString(
             VoxHttp.postJson(
-                "/v1/timeline/events/days",
+                "$base/events/days",
                 VoxJson.encodeToString(
                     TimelineCountsQuery(
                         start_at = from,

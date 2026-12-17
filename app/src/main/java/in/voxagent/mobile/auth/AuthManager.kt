@@ -11,14 +11,13 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import `in`.voxagent.mobile.BuildConfig
 import `in`.voxagent.mobile.logging.RemoteLog
 import `in`.voxagent.mobile.net.VoxHttp
+import `in`.voxagent.mobile.usesCore
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -79,79 +78,84 @@ class AuthManager(private val context: Context) {
     suspend fun signIn(): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                    RemoteLog.d(
-                        TAG,
-                        "signIn: requesting Google credential (webClientId=${BuildConfig.GOOGLE_WEB_CLIENT_ID})",
-                    )
-                    val authResult = requestGoogleAuth() ?: error("No Google ID token returned")
-                    RemoteLog.d(TAG, "signIn: got Google ID token, exchanging with backend")
-                    val requestJson =
+                val profile = requestGoogleAuth() ?: error("No Google ID token returned")
+                if (usesCore) {
+                    val result =
+                        session(
+                            "id_token",
+                            buildJsonObject {
+                                put("provider", "google")
+                                put("id_token", profile.idToken)
+                            },
+                        )
+                    saveSession(result, profile)
+                } else {
+                    val body =
                         json.encodeToString(
                             AuthExchangeRequest.serializer(),
-                            AuthExchangeRequest(
-                                id_token =
-                                    supabaseAccessToken(authResult.idToken) ?: authResult.idToken
-                            ),
+                            AuthExchangeRequest(profile.idToken),
                         )
-                    val responseJson =
-                        try {
-                            VoxHttp.postJson("/v1/auth/exchange", requestJson)
-                        } catch (e: Exception) {
-                            RemoteLog.e(
-                                TAG,
-                                "signIn: backend token exchange failed: ${e::class.simpleName} - ${e.message}",
-                                e,
-                            )
-                            throw e
-                        }
-                    val response =
-                        json.decodeFromString(AuthExchangeResponse.serializer(), responseJson)
+                    val result =
+                        json.decodeFromString<AuthExchangeResponse>(
+                            VoxHttp.postJson("/v1/auth/exchange", body)
+                        )
                     sessionStore.save(
-                        token = response.token,
-                        userId = response.user_id,
-                        expiresAt = Instant.parse(response.expires_at),
-                        email = authResult.email,
-                        displayName = authResult.displayName,
-                        avatarUrl = authResult.avatarUrl,
+                        result.token,
+                        Instant.parse(result.expires_at),
+                        profile.email,
+                        profile.displayName,
+                        profile.avatarUrl,
+                        result.user_id,
                     )
-                    RemoteLog.d(TAG, "signIn: success (user_id=${response.user_id})")
-                    Unit
-                }
-                .onFailure { e ->
-                    RemoteLog.e(TAG, "signIn: failed: ${e::class.simpleName} - ${e.message}", e)
-                }
-        }
-
-    private fun supabaseAccessToken(googleIdToken: String): String? {
-        val base = BuildConfig.VOX_SUPABASE_URL.trimEnd('/')
-        val anonKey = BuildConfig.VOX_SUPABASE_ANON_KEY
-        if (base.isBlank() || anonKey.isBlank()) return null
-        return runCatching {
-                val body =
-                    """{"provider":"google","id_token":"$googleIdToken"}"""
-                        .toRequestBody("application/json".toMediaType())
-                val request =
-                    Request.Builder()
-                        .url("$base/auth/v1/token?grant_type=id_token")
-                        .header("apikey", anonKey)
-                        .header("Authorization", "Bearer $anonKey")
-                        .post(body)
-                        .build()
-                VoxHttp.client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        RemoteLog.w(TAG, "supabase id_token sign-in rejected: ${response.code}")
-                        return@use null
-                    }
-                    json
-                        .parseToJsonElement(response.body.string())
-                        .jsonObject["access_token"]
-                        ?.jsonPrimitive
-                        ?.contentOrNull
                 }
             }
-            .onFailure { RemoteLog.w(TAG, "supabase sign-in failed: ${it::class.simpleName}") }
-            .getOrNull()
+        }
+
+    private fun session(grant: String, body: JsonObject): JsonObject {
+        val request =
+            Request.Builder()
+                .url(BuildConfig.VOX_SUPABASE_URL.trimEnd('/') + "/auth/v1/token?grant_type=$grant")
+                .header("apikey", BuildConfig.VOX_SUPABASE_ANON_KEY)
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+        return VoxHttp.client.newCall(request).execute().use {
+            check(it.isSuccessful) { "Account authentication failed" }
+            json.parseToJsonElement(it.body.string()).jsonObject
+        }
     }
+
+    private fun saveSession(data: JsonObject, profile: GoogleAuthResult? = null) {
+        val user = data.getValue("user").jsonObject.getValue("id").jsonPrimitive.content
+        if (profile == null) check(user == sessionStore.getUserId())
+        sessionStore.save(
+            token = data.getValue("access_token").jsonPrimitive.content,
+            expiresAt = Instant.ofEpochSecond(data.getValue("expires_at").jsonPrimitive.long),
+            email = profile?.email,
+            displayName = profile?.displayName,
+            avatarUrl = profile?.avatarUrl,
+            userId = user,
+            refreshToken = data.getValue("refresh_token").jsonPrimitive.content,
+        )
+    }
+
+    fun canRenew() = usesCore && sessionStore.refreshToken() != null
+
+    fun untilRenewal() =
+        (sessionStore.expiry() - System.currentTimeMillis() - 60_000L).coerceAtLeast(0L)
+
+    suspend fun renew(): Boolean =
+        withContext(Dispatchers.IO) {
+            val refresh = sessionStore.refreshToken() ?: return@withContext false
+            try {
+                val response =
+                    session("refresh_token", buildJsonObject { put("refresh_token", refresh) })
+                if (sessionStore.refreshToken() != refresh) return@withContext false
+                saveSession(response)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     fun signOut() {
         sessionStore.clear()
