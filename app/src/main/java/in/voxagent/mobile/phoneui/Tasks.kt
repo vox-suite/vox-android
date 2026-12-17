@@ -11,8 +11,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,21 +31,53 @@ internal fun TaskLine(task: Task, open: () -> Unit) {
         headlineContent = { Text(task.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
-                dateTime.format(Instant.parse(task.due)) +
-                    (task.remaining_minutes?.let { "   ·   $it min" } ?: "")
+                dateTime.format(Instant.parse(task.due)),
+                color =
+                    if (
+                        task.state == "confirmed" && Instant.parse(task.due).isBefore(Instant.now())
+                    )
+                        MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
+        trailingContent = { task.remaining_minutes?.let { Text("$it min") } },
         leadingContent = {
-            Glyph(
-                if (task.state == "done") Icons.Outlined.CheckCircle
-                else Icons.Outlined.RadioButtonUnchecked
+            val done = task.state == "done"
+            Icon(
+                if (done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                null,
+                tint = if (done) Tone.Mint.color else MaterialTheme.colorScheme.primary,
             )
         },
-        modifier =
-            Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(onClick = open),
+        modifier = Modifier.panel().clickable(onClick = open),
     )
+}
+
+@Composable
+internal fun TaskProgress(tasks: List<Task>) {
+    val total = tasks.count { it.state == "confirmed" || it.state == "done" }
+    if (total == 0) return
+    val done = tasks.count { it.state == "done" }
+    Row(
+        Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            progress = { done.toFloat() / total },
+            modifier = Modifier.size(38.dp),
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+            strokeWidth = 4.dp,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text("${total - done} remaining", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "$done of $total completed",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private val stages = mapOf("confirmed" to "To do", "suggested" to "Suggested", "done" to "Done")
@@ -56,20 +88,9 @@ internal fun Tasks(api: Workspace) {
     var selected by remember { mutableStateOf<Task?>(null) }
     var adding by remember { mutableStateOf(false) }
     Column {
-        PageTitle("Tasks") {
-            FilledTonalIconButton(onClick = { adding = true }) {
-                Icon(Icons.Outlined.Add, "New task")
-            }
-        }
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            stages.forEach { (value, title) ->
-                FilterChip(stage == value, { stage = value }, { Text(title) })
-            }
-        }
+        TaskHeader(stage, { adding = true }) { stage = it }
         Load(api, "tasks", api::tasks) { tasks, reload ->
+            TaskProgress(tasks)
             val visible = tasks.filter { it.state == stage }.sortedBy { Instant.parse(it.due) }
             if (visible.isEmpty()) Notice("No tasks here yet.")
             LazyColumn {
@@ -165,14 +186,22 @@ private fun TaskSheet(api: Workspace, task: Task?, close: () -> Unit, saved: (St
                 ) {
                     Text("Due " + dateTime.format(due.atZone(ZoneId.systemDefault())))
                 }
-                Button(onClick = { save("confirmed") }, enabled = title.isNotBlank() && !busy) {
+                Button(
+                    shape = MaterialTheme.shapes.medium,
+                    onClick = { save("confirmed") },
+                    enabled = title.isNotBlank() && !busy,
+                ) {
                     Text("Add task")
                 }
             } else {
                 Text("Due " + dateTime.format(Instant.parse(task.due)))
                 task.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 val target = if (task.state == "confirmed") "done" else "confirmed"
-                Button(onClick = { save(target) }, enabled = !busy) {
+                Button(
+                    shape = MaterialTheme.shapes.medium,
+                    onClick = { save(target) },
+                    enabled = !busy,
+                ) {
                     Text(if (target == "done") "Mark done" else "Move to To do")
                 }
             }
@@ -180,4 +209,14 @@ private fun TaskSheet(api: Workspace, task: Task?, close: () -> Unit, saved: (St
             if (failed) Text("Couldn’t save. Try again.", color = MaterialTheme.colorScheme.error)
         }
     }
+}
+
+@Composable
+internal fun TaskHeader(stage: String, add: () -> Unit, select: (String) -> Unit) {
+    PageTitle("Tasks") {
+        FilledIconButton(onClick = add, shape = MaterialTheme.shapes.medium) {
+            Icon(Icons.Outlined.Add, "New task")
+        }
+    }
+    Switcher(stages.keys.toList(), stage, stages::getValue, select)
 }

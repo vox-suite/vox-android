@@ -26,6 +26,7 @@ private const val CAPTURE_SAMPLE_RATE = 16000
 private const val PLAYBACK_SAMPLE_RATE = 8000
 
 class VoiceAudioEngine(context: Context) {
+    @Volatile internal var recording: `in`.voxagent.mobile.recordings.CallRecording? = null
     private val appContext = context.applicationContext
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var savedMode = AudioManager.MODE_NORMAL
@@ -271,6 +272,10 @@ class VoiceAudioEngine(context: Context) {
                                         playing = false
                                         break
                                     }
+                                    recording?.capture(
+                                        true,
+                                        chunk.second.copyOfRange(offset, offset + count),
+                                    )
                                     offset += count
                                 }
                                 queuedChunks.decrementAndGet()

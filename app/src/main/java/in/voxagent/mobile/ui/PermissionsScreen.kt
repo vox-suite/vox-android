@@ -34,7 +34,7 @@ fun PermissionsScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        VoxLogo(size = 42.dp, color = MaterialTheme.colorScheme.primary)
+        VoxLogo(size = 72.dp)
         Text(
             "Choose what to share",
             style = MaterialTheme.typography.headlineLarge,
@@ -57,11 +57,16 @@ fun PermissionsScreen(
             Glyph(Icons.Outlined.LocationOn)
         }
         TextButton(onClick = onOpenSettings) { Text("Android app settings") }
-        Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+        Button(
+            shape = MaterialTheme.shapes.medium,
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        ) {
             Text(if (!micOn && !locationOn) "Continue without access" else "Continue")
         }
         if (!micOn && !locationOn)
             OutlinedButton(
+                shape = MaterialTheme.shapes.medium,
                 onClick = onAllowAll,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             ) {
@@ -84,7 +89,12 @@ private fun Permission(
         leadingContent = icon,
         trailingContent = { Switch(enabled, null) },
         modifier =
-            Modifier.clip(MaterialTheme.shapes.large)
+            Modifier.border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                    MaterialTheme.shapes.medium,
+                )
+                .clip(MaterialTheme.shapes.medium)
                 .toggleable(value = enabled, role = Role.Switch, onValueChange = toggle),
     )
 }

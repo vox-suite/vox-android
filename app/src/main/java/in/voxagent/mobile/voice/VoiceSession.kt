@@ -4,6 +4,8 @@ import android.content.Context
 import `in`.voxagent.mobile.BuildConfig
 import `in`.voxagent.mobile.auth.SessionStore
 import `in`.voxagent.mobile.net.VoxHttp
+import `in`.voxagent.mobile.recordings.CallRecording
+import `in`.voxagent.mobile.recordings.RecordingFiles
 import `in`.voxagent.mobile.usesCore
 import java.util.Timer
 import java.util.TimerTask
@@ -56,6 +58,46 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
     val status = _status.asStateFlow()
     private val _events = MutableSharedFlow<VoiceEvent>(extraBufferCapacity = 16)
     val events = _events.asSharedFlow()
+
+    private val app = context.applicationContext
+    private var recordingId = 0L
+    private val recordingState = MutableStateFlow(false)
+    val recording = recordingState.asStateFlow()
+
+    @Synchronized
+    fun startRecording() {
+        if (_status.value != VoiceStatus.ACTIVE || recordingState.value) return
+        try {
+            val file = RecordingFiles.create(RecordingFiles.folder(app), "Vox", "wav")
+            val id = ++recordingId
+            recordingState.value = true
+            audioEngine.recording =
+                CallRecording(file) { saved ->
+                    if (!saved) {
+                        synchronized(this) {
+                            if (id == recordingId) {
+                                audioEngine.recording = null
+                                recordingState.value = false
+                            }
+                        }
+                        _events.tryEmit(
+                            VoiceEvent.Error("Couldn’t save the full call. Check storage.")
+                        )
+                    }
+                }
+        } catch (_: Exception) {
+            recordingState.value = false
+            _events.tryEmit(VoiceEvent.Error("Couldn’t start recording. Check storage."))
+        }
+    }
+
+    @Synchronized
+    fun stopRecording() {
+        val active = audioEngine.recording
+        audioEngine.recording = null
+        recordingState.value = false
+        active?.stop()
+    }
 
     fun isVoxSpeaking() = audioEngine.isPlaying()
 
@@ -135,6 +177,7 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
             protocolJson.encodeToString(VoiceClientMessage.serializer(), VoiceClientMessage.Stop)
         )
         socket?.cancel()
+        stopRecording()
         audioEngine.release()
         _status.value = if (error == null) VoiceStatus.IDLE else VoiceStatus.ERROR
         if (error != null) _events.tryEmit(VoiceEvent.Error(error))
@@ -284,6 +327,10 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
             }
             if (currentlyMuted) return@startCapture
             for (frame in packetizer.accept(samples)) {
+                audioEngine.recording?.capture(
+                    false,
+                    ShortArray(frame.size) { MuLaw.decode(frame[it]) },
+                )
                 if (socket.queueSize() > 16000 || !socket.send(frame.toByteString())) {
                     scope.launch { terminate(id, "Voice upload stalled. Try reconnecting.") }
                     break

@@ -28,7 +28,7 @@ import `in`.voxagent.mobile.phone.PhoneApi
 import `in`.voxagent.mobile.phone.PhoneStatus
 import `in`.voxagent.mobile.phone.normalizePhone
 import `in`.voxagent.mobile.phone.phoneErrorMessage
-import `in`.voxagent.mobile.ui.theme.VoxFunnelDisplayFontFamily
+import `in`.voxagent.mobile.ui.theme.VoxSpaceGroteskFontFamily
 import `in`.voxagent.mobile.usesCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,11 +142,11 @@ fun PhoneVerificationFlow(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        VoxLogo(size = 44.dp, color = MaterialTheme.colorScheme.primary)
+        VoxLogo(size = 76.dp)
         Text(
             if (codeSent) "Enter your code" else "Set up voice calls",
             style = MaterialTheme.typography.headlineLarge,
-            fontFamily = VoxFunnelDisplayFontFamily,
+            fontFamily = VoxSpaceGroteskFontFamily,
         )
         Text(
             when {
@@ -178,6 +178,7 @@ fun PhoneVerificationFlow(
             )
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         Button(
+            shape = MaterialTheme.shapes.medium,
             onClick = {
                 when {
                     codeSent -> confirmCode()

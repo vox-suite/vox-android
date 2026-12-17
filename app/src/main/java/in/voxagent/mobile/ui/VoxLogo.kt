@@ -1,74 +1,97 @@
 package `in`.voxagent.mobile.ui
 
-import androidx.compose.foundation.Canvas
+import android.animation.ValueAnimator
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.drawable.Animatable
+import android.os.Build
+import android.widget.ImageView
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import `in`.voxagent.mobile.ui.theme.Mist
-import kotlin.math.min
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import `in`.voxagent.mobile.R
+import `in`.voxagent.mobile.ui.theme.Accent
+import `in`.voxagent.mobile.ui.theme.LocalAppearance
 
+/** Animated WebP uses Android's frame decoder. The same poster backs the adaptive icon. */
 @Composable
-fun VoxLogo(
-    modifier: Modifier = Modifier,
-    size: Dp = 24.dp,
-    color: Color = Mist,
-    animated: Boolean = false,
-) {
-    var simTime by remember { mutableFloatStateOf(0f) }
-    if (animated) {
-        LaunchedEffect(Unit) {
-            var lastNanos = withFrameNanos { it }
-            while (true) {
-                val nowNanos = withFrameNanos { it }
-                val dt = min(0.1f, (nowNanos - lastNanos) / 1_000_000_000f)
-                lastNanos = nowNanos
-                simTime += dt * VoxOrbEngine.SPEED
+fun VoxLogo(modifier: Modifier = Modifier, size: Dp = 32.dp, animated: Boolean = false) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+    val motion = animated && Build.VERSION.SDK_INT >= 28 && ValueAnimator.areAnimatorsEnabled()
+    val accent = LocalAppearance.current?.accent ?: Accent.Blue
+    // Remap blue highlights on the decoded frames without bundling extra animations.
+    val filter =
+        remember(accent) {
+            when (accent) {
+                Accent.Blue -> null
+                Accent.Red ->
+                    ColorMatrixColorFilter(
+                        floatArrayOf(
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                            0f,
+                            .6f,
+                            .4f,
+                            0f,
+                            0f,
+                            0f,
+                            .78f,
+                            .22f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                        )
+                    )
+                Accent.Orange ->
+                    ColorMatrixColorFilter(
+                        floatArrayOf(
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                            0f,
+                            0f,
+                            .55f,
+                            .45f,
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                        )
+                    )
             }
         }
-    }
-
-    Canvas(modifier = modifier.size(size).semantics { contentDescription = "Vox" }) {
-        val scale = this.size.minDimension / 64f
-        if (animated) {
-            for (dot in VoxOrbEngine.frameRibbon(simTime)) {
-                val dotAlpha = (dot.alpha * color.alpha).coerceIn(0f, 1f)
-                val dotColor =
-                    if (color == Mist) {
-                        val w = dot.white.coerceIn(0f, 1f)
-                        val g = 1f - w
-                        Color(g, g, g, dot.alpha)
-                    } else {
-                        color.copy(alpha = dotAlpha)
-                    }
-                drawCircle(
-                    color = dotColor,
-                    radius = dot.r * scale,
-                    center = Offset(dot.x * scale, dot.y * scale),
-                )
+    AndroidView(
+        modifier = modifier.size(size),
+        factory = { ImageView(it).apply { contentDescription = "Vox" } },
+        onRelease = { (it.drawable as? Animatable)?.stop() },
+        update = {
+            it.setImageResource(if (motion) R.drawable.vox_orb_motion else R.drawable.vox_orb)
+            it.colorFilter = filter
+            (it.drawable as? Animatable)?.run {
+                if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) start() else stop()
             }
-        } else {
-            val dots = VoxLogoDots.DOTS
-            var i = 0
-            while (i < dots.size) {
-                val cx = dots[i] * scale
-                val cy = dots[i + 1] * scale
-                val r = (dots[i + 2] * scale).coerceAtLeast(0.4f)
-                val op = dots[i + 3]
-                drawCircle(color = color.copy(alpha = op), radius = r, center = Offset(cx, cy))
-                i += 4
-            }
-        }
-    }
+        },
+    )
 }

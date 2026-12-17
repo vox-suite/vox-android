@@ -6,8 +6,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.voxagent.mobile.contracts.TimelineEventWithEvidence
@@ -47,46 +51,83 @@ private val Span.provider
         }
 
 @Composable
-internal fun EventRow(span: Span, showDate: Boolean, open: () -> Unit) {
-    val icon =
-        when (span.source) {
-            "finance" ->
-                if (span.title == "Money in") Icons.Outlined.SouthWest else Icons.Outlined.NorthEast
-            "meetings" -> Icons.Outlined.GraphicEq
-            "spotify" -> Icons.Outlined.MusicNote
-            "github" -> Icons.Outlined.Code
-            "playstation" -> Icons.Outlined.SportsEsports
-            else -> Icons.Outlined.Schedule
-        }
-    val stamp = span.startMs?.let { Instant.ofEpochMilli(it) }
-    ListItem(
-        headlineContent = { Text(span.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Text(
-                span.provider +
-                    if (showDate && stamp != null) " · " + dateTime.format(stamp) else ""
-            )
-        },
-        leadingContent = {
-            Glyph(
-                icon,
-                if (span.title == "Money in") MaterialTheme.colorScheme.tertiary
-                else MaterialTheme.colorScheme.primary,
-            )
-        },
-        trailingContent = {
-            if (!showDate && stamp != null)
-                Text(
-                    DateTimeFormatter.ofPattern("HH:mm")
-                        .withZone(ZoneId.systemDefault())
-                        .format(stamp)
+private fun EventIcon(event: Span) {
+    if (event.source == "finance") {
+        val credit = event.title == "Money in"
+        val color = if (credit) Tone.Mint.color else Tone.Sky.color
+        GlyphFrame(color) {
+            Canvas(Modifier.size(24.dp)) {
+                val u = size.width / 24
+                drawRoundRect(
+                    color,
+                    Offset(1.5f * u, 5 * u),
+                    Size(21 * u, 14 * u),
+                    CornerRadius(2 * u),
+                    Stroke(1.7f * u),
                 )
-        },
-        modifier =
-            Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(onClick = open),
-    )
+                drawCircle(color, 3 * u, Offset(10 * u, 12 * u), style = Stroke(1.7f * u))
+                drawCircle(color, u, Offset(5 * u, 12 * u))
+                val head = if (credit) 22f else 2f
+                fun line(x: Float, y: Float, x2: Float, y2: Float) =
+                    drawLine(
+                        color,
+                        Offset(x * u, y * u),
+                        Offset(x2 * u, y2 * u),
+                        1.8f * u,
+                        StrokeCap.Round,
+                    )
+                line(18f, 12f, 18f, head)
+                val wing = head + if (credit) -3 else 3
+                line(15f, wing, 18f, head)
+                line(21f, wing, 18f, head)
+            }
+        }
+        return
+    }
+    when (event.source) {
+        "meetings" -> Glyph(Icons.Outlined.GraphicEq, Tone.Sky.color)
+        "spotify" -> Glyph(Icons.Outlined.MusicNote, Tone.Mint.color)
+        "github" -> Glyph(Icons.Outlined.Code, MaterialTheme.colorScheme.onSurface)
+        "playstation" -> Glyph(Icons.Outlined.SportsEsports)
+        else -> Glyph(Icons.Outlined.Schedule, Tone.Violet.color)
+    }
+}
+
+@Composable
+internal fun EventRow(span: Span, showDate: Boolean, open: () -> Unit) {
+    val stamp = span.startMs?.let { Instant.ofEpochMilli(it) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!showDate && stamp != null)
+            Text(
+                DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(stamp),
+                Modifier.widthIn(min = 58.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        EventIcon(span)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Column(Modifier.padding(vertical = 13.dp)) {
+                Text(
+                    span.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    span.provider +
+                        if (showDate && stamp != null) " · " + dateTime.format(stamp) else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,7 +138,11 @@ internal fun EventSheet(event: Span, token: () -> String?, dismiss: () -> Unit) 
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(event.provider, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EventIcon(event)
+                Spacer(Modifier.width(12.dp))
+                Text(event.provider, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(event.title, style = MaterialTheme.typography.headlineSmall)
             event.startMs?.let { Text(dateTime.format(Instant.ofEpochMilli(it))) }
             if (event.source == "finance" && usesCore) {
@@ -106,7 +151,14 @@ internal fun EventSheet(event: Span, token: () -> String?, dismiss: () -> Unit) 
                     "transaction",
                     { TimelineApi.transaction(requireNotNull(token()), event.id) },
                 ) { data, _ ->
-                    Text(data.formatted(), style = MaterialTheme.typography.headlineMedium)
+                    HorizontalDivider()
+                    Text(
+                        data.formatted(),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color =
+                            if (data.direction == "credit") Tone.Mint.color
+                            else MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         (if (data.direction == "credit") "From " else "To ") +
                             data.merchant.ifBlank { "Unknown" }

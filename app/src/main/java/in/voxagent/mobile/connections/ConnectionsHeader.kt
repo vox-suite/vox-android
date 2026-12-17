@@ -78,7 +78,7 @@ internal fun ConnectionsHeader(
                     color = Mist,
                     fontFamily = VoxSpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
+                    fontSize = 26.sp,
                 )
                 Text(
                     text = "Sync accounts with your Vox timeline",

@@ -65,6 +65,8 @@ internal fun HomeScreen(
     val voiceSession =
         remember(deviceLink) { VoiceSession(voiceContext) { deviceLink.awaitDevice() } }
     var voiceStatus by remember { mutableStateOf(VoiceStatus.IDLE) }
+    val recordingCall by voiceSession.recording.collectAsState()
+    val meetingStarted by `in`.voxagent.mobile.recordings.MeetingRecorder.started.collectAsState()
     var voiceMuted by remember { mutableStateOf(false) }
     val voiceSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -122,6 +124,12 @@ internal fun HomeScreen(
     val inCall = voiceStatus == VoiceStatus.ACTIVE || voiceStatus == VoiceStatus.CONNECTING
     fun talk() {
         if (inCall) return
+        if (meetingStarted != null) {
+            permissionScope.launch {
+                voiceSnackbar.showSnackbar("Stop the meeting recording before starting a Vox call.")
+            }
+            return
+        }
         if (verifyForVoice != null) return verifyForVoice()
         if (
             ContextCompat.checkSelfPermission(voiceContext, Manifest.permission.RECORD_AUDIO) ==
@@ -141,6 +149,9 @@ internal fun HomeScreen(
                         voiceStatus,
                         voiceMuted,
                         voxSpeaking,
+                        recording = recordingCall,
+                        onRecord = voiceSession::startRecording,
+                        onStopRecording = voiceSession::stopRecording,
                         onMute = {
                             voiceMuted = !voiceMuted
                             voiceSession.setMuted(voiceMuted)
@@ -149,10 +160,21 @@ internal fun HomeScreen(
                         onSend = voiceSession::sendText,
                         modifier = Modifier.navigationBarsPadding(),
                     )
-                } else VoxBottomNav(destination, ::navigate, ::talk)
+                } else
+                    Column {
+                        if (meetingStarted != null && destination != Destination.Meetings)
+                            `in`.voxagent.mobile.recordings.RecordingStatus(meetingStarted)
+                        VoxBottomNav(destination, ::navigate, ::talk)
+                    }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            Box(
+                Modifier.fillMaxSize()
+                    .then(
+                        if (destination == Destination.Home) Modifier
+                        else Modifier.padding(padding).consumeWindowInsets(padding)
+                    )
+            ) {
                 val account = token ?: return@Box
                 PhonePages(
                     destination,
@@ -160,9 +182,10 @@ internal fun HomeScreen(
                     userProfile,
                     locationPermissionGranted,
                     permissionsAllSet,
+                    inCall,
                     ::navigate,
                     { navigate(parent) },
-                    ::talk,
+                    padding,
                     onSyncProfile,
                     onReviewPermissions,
                     {

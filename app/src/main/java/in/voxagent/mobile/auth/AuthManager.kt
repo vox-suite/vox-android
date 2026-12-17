@@ -158,6 +158,7 @@ class AuthManager(private val context: Context) {
         }
 
     fun signOut() {
+        `in`.voxagent.mobile.recordings.MeetingRecorder.stop(context)
         sessionStore.clear()
         `in`.voxagent.mobile.timeline.TimelinePersistence.clear(context.noBackupFilesDir)
     }

@@ -11,12 +11,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
+import `in`.voxagent.mobile.ui.VoxLogo
 
 @Composable
 fun VoiceControls(
     status: VoiceStatus,
     muted: Boolean,
     speaking: Boolean,
+    recording: Boolean,
+    onRecord: () -> Unit,
+    onStopRecording: () -> Unit,
     onMute: () -> Unit,
     onStop: () -> Unit,
     onSend: (String) -> Boolean,
@@ -26,12 +30,35 @@ fun VoiceControls(
     var typing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val active = status == VoiceStatus.ACTIVE
-    Surface(modifier = modifier, tonalElevation = 4.dp) {
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm && active)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Record this Vox call?") },
+            text = {
+                Text(
+                    "Both sides will be saved on this phone under Meetings. Make sure everyone agrees before recording."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirm = false
+                        onRecord()
+                    }
+                ) {
+                    Text("Start recording")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    Surface(modifier = modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                VoxLogo(size = 42.dp, animated = speaking || !active)
                 Text(
                     when {
                         !active -> "Connecting…"
@@ -58,12 +85,27 @@ fun VoiceControls(
                     modifier = Modifier.size(52.dp),
                     colors =
                         IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.error
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
                         ),
                 ) {
                     Icon(Icons.Outlined.CallEnd, "End call")
                 }
             }
+            if (active)
+                TextButton(
+                    onClick = { if (recording) onStopRecording() else confirm = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        if (recording) Icons.Outlined.StopCircle
+                        else Icons.Outlined.FiberManualRecord,
+                        null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (recording) "Recording · Stop and save" else "Record Vox call")
+                }
             if (typing && active)
                 OutlinedTextField(
                     text,

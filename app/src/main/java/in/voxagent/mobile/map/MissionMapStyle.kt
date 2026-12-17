@@ -1,5 +1,8 @@
 package `in`.voxagent.mobile.map
 
+import androidx.compose.ui.graphics.toArgb
+import com.vox.theme.VoxColors as Dark
+import com.vox.theme.VoxLightColors as Light
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.BackgroundLayer
@@ -16,7 +19,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.FeatureCollection
 
-internal fun applyMissionControlLook(style: Style, isDark: Boolean = true) {
+internal fun applyMissionControlLook(style: Style, isDark: Boolean = true, home: Boolean = false) {
     try {
         style.light?.let { light ->
             light.color = "#eff2ee"
@@ -24,15 +27,15 @@ internal fun applyMissionControlLook(style: Style, isDark: Boolean = true) {
             light.anchor = "viewport"
             light.position = Position.fromPosition(1.15f, 210f, 30f)
         }
-    } catch (_: Exception) {
-    }
+    } catch (_: Exception) {}
 
-    val bgColor = if (isDark) "#0b0c0e" else "#c4cac6"
-    val waterColor = if (isDark) "#060708" else "#6b8fa8"
-    val landColor = if (isDark) "#121316" else "#b8beba"
-    val roadColor = if (isDark) "#d0d1d2" else "#8c938f"
+    val bgColor = (if (isDark) Dark.Map else Light.Map).toArgb()
+    val waterColor = (if (isDark) Dark.MapWater else Light.MapWater).toArgb()
+    val landColor = (if (isDark) Dark.MapLand else Light.MapLand).toArgb()
+    val roadColor = (if (isDark) Dark.MapRoad else Light.MapRoad).toArgb()
 
     for (layer: Layer in style.layers) {
+        if (layer.id == BUILDINGS_LAYER) continue
         val id = layer.id.lowercase()
         when (layer) {
             is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor(bgColor))
@@ -49,19 +52,23 @@ internal fun applyMissionControlLook(style: Style, isDark: Boolean = true) {
                     "building" in id ->
                         layer.setProperties(PropertyFactory.visibility(Property.NONE))
                     "road" in id ||
+                        "highway" in id ||
+                        "railway" in id ||
                         "street" in id ||
                         "path" in id ||
                         "bridge" in id ||
                         "tunnel" in id ->
                         layer.setProperties(
                             PropertyFactory.lineColor(roadColor),
-                            PropertyFactory.lineOpacity(if (isDark) 0.75f else 0.95f),
+                            PropertyFactory.lineOpacity(if (isDark) 0.85f else 0.42f),
                         )
                 }
             is FillExtrusionLayer ->
                 if ("building" in id) {
                     layer.setProperties(PropertyFactory.visibility(Property.NONE))
                 }
+            is SymbolLayer ->
+                if (home) layer.setProperties(PropertyFactory.visibility(Property.NONE))
             else -> {}
         }
     }
@@ -107,7 +114,7 @@ internal fun addExtrusionLayer(
     id: String,
     sourceId: String,
     sourceLayer: String?,
-    color: String,
+    color: Int,
     verticalGradient: Boolean = false,
 ) {
     if (style.getLayer(id) != null) return
@@ -128,23 +135,25 @@ internal fun addExtrusionLayer(
 internal fun add3dBuildings(style: Style, isDark: Boolean = true) {
     if (style.getLayer(BUILDINGS_LAYER) != null) return
     val sourceId = findBuildingSource(style) ?: return
-    val buildingColor = if (isDark) "#0f0f11" else "#ffffff"
+    val buildingColor = (if (isDark) Dark.MapBuilding else Light.MapBuilding).toArgb()
     addExtrusionLayer(
         style = style,
         id = BUILDINGS_LAYER,
         sourceId = sourceId,
         sourceLayer = "building",
         color = buildingColor,
-        verticalGradient = false,
+        verticalGradient = true,
     )
 }
 
-internal fun updateMissionTheme(style: Style, isDark: Boolean) {
-    applyMissionControlLook(style, isDark)
+internal fun updateMissionTheme(style: Style, isDark: Boolean, home: Boolean = false) {
+    applyMissionControlLook(style, isDark, home)
     val buildingLayer = style.getLayer(BUILDINGS_LAYER) as? FillExtrusionLayer
     buildingLayer?.setProperties(
-        PropertyFactory.fillExtrusionColor(if (isDark) "#0f0f11" else "#ffffff"),
-        PropertyFactory.fillExtrusionVerticalGradient(false),
+        PropertyFactory.fillExtrusionColor(
+            (if (isDark) Dark.MapBuilding else Light.MapBuilding).toArgb()
+        ),
+        PropertyFactory.fillExtrusionVerticalGradient(true),
     )
 }
 
@@ -154,7 +163,7 @@ internal fun addHighlightLayer(style: Style) {
             GeoJsonSource(HIGHLIGHT_SOURCE, FeatureCollection.fromFeatures(emptyList()))
         )
     }
-    addExtrusionLayer(style, HIGHLIGHT_LAYER, HIGHLIGHT_SOURCE, null, "#ff3b30")
+    addExtrusionLayer(style, HIGHLIGHT_LAYER, HIGHLIGHT_SOURCE, null, Dark.Primary.toArgb())
 }
 
 internal fun addYouLayer(style: Style) {
@@ -165,7 +174,7 @@ internal fun addYouLayer(style: Style) {
     val layer = CircleLayer(YOU_LAYER, YOU_SOURCE)
     layer.setProperties(
         PropertyFactory.circleRadius(7f),
-        PropertyFactory.circleColor("#ff3b30"),
+        PropertyFactory.circleColor(Dark.Primary.toArgb()),
         PropertyFactory.circleStrokeWidth(2f),
         PropertyFactory.circleStrokeColor("#ffffff"),
         PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),

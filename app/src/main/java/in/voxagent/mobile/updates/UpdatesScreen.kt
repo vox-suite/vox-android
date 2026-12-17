@@ -66,7 +66,7 @@ fun UpdatesScreen(token: () -> String?, bottomInset: Dp = 88.dp) {
     VoxDarkScreen {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom=bottomInset)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("Updates",color=Mist); TextButton(onClick={ scope.launch { load() } },enabled=!loading) { Text("Refresh") }
+                Text("Updates", color = Mist, style = MaterialTheme.typography.headlineMedium); TextButton(onClick={ scope.launch { load() } },enabled=!loading) { Text("Refresh") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 listOf("" to "All","briefing" to "Briefings","email_notice" to "Email","processing_issue" to "Needs attention","connection_status" to "Connections","daily_plan" to "Plans").forEach { (value,label) ->

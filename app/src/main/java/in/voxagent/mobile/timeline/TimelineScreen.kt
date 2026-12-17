@@ -71,26 +71,19 @@ fun TimelineScreen(token: () -> String?) {
     }
     var selected by remember { mutableStateOf<Span?>(null) }
     Column {
-        PageTitle("Timeline") {
-            TextButton(onClick = vm::today) { Text("Today") }
-            IconButton(
-                onClick = {
-                    val day = ui.selectedDay
-                    DatePickerDialog(
-                            context,
-                            { _, y, m, d -> vm.openDay(LocalDate.of(y, m + 1, d)) },
-                            day.year,
-                            day.monthValue - 1,
-                            day.dayOfMonth,
-                        )
-                        .show()
-                }
-            ) {
-                Icon(Icons.Outlined.CalendarMonth, "Pick a date")
-            }
+        TimelineHeader(vm::today) {
+            val day = ui.selectedDay
+            DatePickerDialog(
+                    context,
+                    { _, y, m, d -> vm.openDay(LocalDate.of(y, m + 1, d)) },
+                    day.year,
+                    day.monthValue - 1,
+                    day.dayOfMonth,
+                )
+                .show()
         }
         if (filter == null) {
-            DateControls(ui, vm)
+            DateControls(ui, vm::previous, vm::next, vm::setMode, vm::selectGroup)
         } else
             TextButton(
                 onClick = {
@@ -121,7 +114,13 @@ fun TimelineScreen(token: () -> String?) {
 }
 
 @Composable
-private fun DateControls(ui: TimelineUi, vm: TimelineViewModel) {
+internal fun DateControls(
+    ui: TimelineUi,
+    previous: () -> Unit,
+    next: () -> Unit,
+    setMode: (ViewMode) -> Unit,
+    selectGroup: (String?) -> Unit,
+) {
     val day = ui.anchor
     val label =
         when (ui.mode) {
@@ -137,33 +136,21 @@ private fun DateControls(ui: TimelineUi, vm: TimelineViewModel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        IconButton(onClick = vm::previous) { Icon(Icons.Outlined.ChevronLeft, "Previous period") }
+        IconButton(onClick = previous) { Icon(Icons.Outlined.ChevronLeft, "Previous period") }
         Text(label, style = MaterialTheme.typography.titleMedium)
-        IconButton(onClick = vm::next) { Icon(Icons.Outlined.ChevronRight, "Next period") }
+        IconButton(onClick = next) { Icon(Icons.Outlined.ChevronRight, "Next period") }
     }
-    SingleChoiceSegmentedButtonRow(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-    ) {
-        ViewMode.entries.forEachIndexed { i, mode ->
-            SegmentedButton(
-                ui.mode == mode,
-                { vm.setMode(mode) },
-                SegmentedButtonDefaults.itemShape(i, ViewMode.entries.size),
-            ) {
-                Text(mode.name)
-            }
-        }
-    }
+    Switcher(ViewMode.entries, ui.mode, { it.name }, setMode)
     if (ui.groups.size > 1)
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(ui.groupValue == null, { vm.selectGroup(null) }, { Text("All") })
+            FilterChip(ui.groupValue == null, { selectGroup(null) }, { Text("All") })
             ui.groups.forEach { group ->
                 FilterChip(
                     ui.groupValue == group.value,
-                    { vm.selectGroup(group.value) },
+                    { selectGroup(group.value) },
                     { Text(group.label) },
                 )
             }
@@ -208,5 +195,13 @@ internal fun Agenda(ui: TimelineUi, more: (LocalDate) -> Unit, select: (Span) ->
         }
         if (ui.filter != null && ui.hasMore)
             item { TextButton(onClick = { more(ui.anchor) }) { Text("Load more") } }
+    }
+}
+
+@Composable
+internal fun TimelineHeader(today: () -> Unit, pickDate: () -> Unit) {
+    PageTitle("Timeline") {
+        TextButton(onClick = today) { Text("Today") }
+        IconButton(onClick = pickDate) { Icon(Icons.Outlined.CalendarMonth, "Pick a date") }
     }
 }

@@ -1,10 +1,10 @@
 package `in`.voxagent.mobile.map
 
-import android.annotation.SuppressLint
 import android.content.Context
-import androidx.core.content.edit
-import androidx.core.graphics.toColorInt
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.Lifecycle
+import com.vox.theme.VoxColors
+import com.vox.theme.VoxLightColors
 import `in`.voxagent.mobile.map.scene.SceneRenderer
 import `in`.voxagent.mobile.map.scene.SceneSource
 import `in`.voxagent.mobile.net.LiveHub
@@ -32,14 +32,13 @@ internal class MissionMapController(
     private val context: Context,
     private val token: () -> String?,
     private var isDark: Boolean = true,
+    private val home: Boolean = false,
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_MAP_CACHE, Context.MODE_PRIVATE)
 
     init {
         MapLibre.getInstance(context)
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     val mapView =
         MapView(
                 context,
@@ -47,38 +46,22 @@ internal class MissionMapController(
                     .textureMode(true),
             )
             .apply {
-                setBackgroundColor(if (isDark) "#040506".toColorInt() else "#c4cac6".toColorInt())
+                setBackgroundColor((if (isDark) VoxColors.Map else VoxLightColors.Map).toArgb())
 
-                setOnTouchListener { _, _ -> true }
                 onCreate(null)
             }
 
     private val mapDeferred = CompletableDeferred<MapLibreMap>()
 
-    private val cachedLat =
-        if (prefs.contains(KEY_CACHED_LAT)) {
-            prefs.getFloat(KEY_CACHED_LAT, FALLBACK_LAT.toFloat()).toDouble()
-        } else {
-            FALLBACK_LAT
-        }
-    private val cachedLng =
-        if (prefs.contains(KEY_CACHED_LNG)) {
-            prefs.getFloat(KEY_CACHED_LNG, FALLBACK_LNG.toFloat()).toDouble()
-        } else {
-            FALLBACK_LNG
-        }
-    private val cachedBearing =
-        if (prefs.contains(KEY_CACHED_BEARING)) {
-            prefs.getFloat(KEY_CACHED_BEARING, MAP_BEARING.toFloat()).toDouble()
-        } else {
-            MAP_BEARING
-        }
-
-    private var homeCenter: LatLng? = LatLng(cachedLat, cachedLng)
+    private var resumed = false
+    private var rotating = false
+    private var destroyed = false
+    private var located = false
+    private var homeCenter: LatLng = DEFAULT_LOCATION
     private var orbit: OrbitController? = null
     private var sceneRenderer: SceneRenderer? = null
     private var sceneActive = false
-    private val sceneSource = SceneSource(token, LiveHub.get(token))
+    private val sceneSource = if (home || usesCore) null else SceneSource(token, LiveHub.get(token))
     private var sceneJob: Job? = null
     @Volatile private var callActive = false
     @Volatile private var voxSpeaking = false
@@ -86,30 +69,33 @@ internal class MissionMapController(
 
     fun start() {
         mapView.getMapAsync { map ->
+            if (destroyed) return@getMapAsync
             mapRef = map
 
             map.uiSettings.isCompassEnabled = false
             map.uiSettings.isLogoEnabled = false
-            map.uiSettings.isAttributionEnabled = false
+            map.uiSettings.isAttributionEnabled = !home
 
             map.moveCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
-                        .target(LatLng(cachedLat, cachedLng))
+                        .target(homeCenter)
                         .zoom(MAP_ZOOM)
                         .tilt(MAP_PITCH)
-                        .bearing(cachedBearing)
+                        .bearing(MAP_BEARING)
                         .build()
                 )
             )
 
             map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
-                applyMissionControlLook(style, isDark)
+                if (destroyed) return@setStyle
+                applyMissionControlLook(style, isDark, home)
                 add3dBuildings(style, isDark)
                 addHighlightLayer(style)
                 addYouLayer(style)
 
-                if (usesCore) return@setStyle
+                if (located) updateMarker(map, homeCenter)
+                if (sceneSource == null) return@setStyle
                 val renderer =
                     SceneRenderer(
                         map,
@@ -121,14 +107,14 @@ internal class MissionMapController(
                                 map.setMinZoomPreference(10.0)
                                 map.setMaxZoomPreference(19.0)
                             } else {
-                                homeCenter?.let { applyHome(map, it) }
+                                applyHome(map, homeCenter)
                             }
                         },
                         onCamera = { orbit?.pause(3_600_000) },
                     )
                 renderer.ensure(style)
                 sceneRenderer = renderer
-                homeCenter?.let { renderer.setHome(it) }
+                renderer.setHome(homeCenter)
                 sceneJob =
                     CoroutineScope(Dispatchers.Main).launch {
                         sceneSource.scenes.collect { renderer.apply(it) }
@@ -144,31 +130,43 @@ internal class MissionMapController(
                     { if (callActive) 0.35 else 1.0 },
                 )
             orbit = o
-            if (!usesCore) {
-                o.start()
-                map.addOnCameraMoveStartedListener { reason ->
-                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)
-                        o.stop()
+            updateRotation()
+            map.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    rotating = false
+                    o.stop()
+                    onGesture?.invoke()
                 }
             }
             mapDeferred.complete(map)
         }
     }
 
+    var onGesture: (() -> Unit)? = null
+
+    fun setRotation(enabled: Boolean) {
+        rotating = enabled && android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (rotating) mapRef?.let { applyHome(it, homeCenter) }
+        updateRotation()
+    }
+
+    private fun updateRotation() {
+        if (rotating && resumed) orbit?.start() else orbit?.stop()
+    }
+
     suspend fun applyLocation(granted: Boolean) {
         val map = mapDeferred.await()
-        val loc = resolveLocation(context, granted)
-        homeCenter = loc
-
-        prefs.edit {
-            putFloat(KEY_CACHED_LAT, loc.latitude.toFloat())
-            putFloat(KEY_CACHED_LNG, loc.longitude.toFloat())
-            putFloat(KEY_CACHED_BEARING, map.cameraPosition.bearing.toFloat())
-        }
-
+        val loc =
+            try {
+                resolveLocation(context, granted)
+            } catch (_: SecurityException) {
+                null
+            }
+        if (destroyed) return
+        located = loc != null
+        homeCenter = loc ?: DEFAULT_LOCATION
         if (sceneActive) return
-        orbit?.pause(2200)
-        applyHome(map, loc)
+        applyHome(map, homeCenter)
     }
 
     fun setReaction(callActive: Boolean, voxSpeaking: Boolean) {
@@ -179,11 +177,12 @@ internal class MissionMapController(
     fun setTheme(isDark: Boolean) {
         if (this.isDark == isDark) return
         this.isDark = isDark
-        mapView.setBackgroundColor(if (isDark) "#040506".toColorInt() else "#c4cac6".toColorInt())
-        mapRef?.style?.let { style -> updateMissionTheme(style, isDark) }
+        mapView.setBackgroundColor((if (isDark) VoxColors.Map else VoxLightColors.Map).toArgb())
+        mapRef?.style?.let { style -> updateMissionTheme(style, isDark, home) }
     }
 
     private fun paintReaction(nowMs: Long) {
+        if (home) return
         val style = mapRef?.style ?: return
         val you = style.getLayer(YOU_LAYER) as? CircleLayer
         val pulse = if (voxSpeaking) ((nowMs % 900L) / 900f) else 0f
@@ -199,11 +198,16 @@ internal class MissionMapController(
         )
     }
 
-    fun applyHome(map: MapLibreMap, loc: LatLng) {
-        (map.style?.getSource(YOU_SOURCE) as? GeoJsonSource)?.setGeoJson(
-            Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
-        )
+    private fun updateMarker(map: MapLibreMap, loc: LatLng) {
+        val source = map.style?.getSource(YOU_SOURCE) as? GeoJsonSource ?: return
+        if (located)
+            source.setGeoJson(Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude)))
+        else source.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeatures(emptyList()))
+    }
 
+    private fun applyHome(map: MapLibreMap, loc: LatLng) {
+        updateMarker(map, loc)
+        orbit?.pause(1900)
         map.easeCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
@@ -222,16 +226,25 @@ internal class MissionMapController(
     fun onLifecycle(event: Lifecycle.Event) {
         when (event) {
             Lifecycle.Event.ON_START -> mapView.onStart()
-            Lifecycle.Event.ON_RESUME -> mapView.onResume()
-            Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+            Lifecycle.Event.ON_RESUME -> {
+                mapView.onResume()
+                resumed = true
+                updateRotation()
+            }
+            Lifecycle.Event.ON_PAUSE -> {
+                resumed = false
+                updateRotation()
+                mapView.onPause()
+            }
             Lifecycle.Event.ON_STOP -> mapView.onStop()
             else -> {}
         }
     }
 
     fun destroy() {
+        destroyed = true
         sceneJob?.cancel()
-        sceneSource.stop()
+        sceneSource?.stop()
         sceneRenderer?.destroy()
         orbit?.stop()
         mapView.onDestroy()

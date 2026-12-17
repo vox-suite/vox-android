@@ -208,7 +208,13 @@ fun VoxDarkScreen(content: @Composable BoxScope.() -> Unit) {
                 controller.isAppearanceLightStatusBars = previous
         }
     }
-    Box(modifier = Modifier.fillMaxSize().background(VoidBlack), content = content)
+    `in`.voxagent.mobile.ui.theme.VoxTheme(darkTheme = true) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides Mist
+        ) {
+            Box(modifier = Modifier.fillMaxSize().background(VoidBlack), content = content)
+        }
+    }
 }
 
 @Composable

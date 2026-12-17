@@ -4,7 +4,9 @@ Vox Android brings the Vox assistant and Timeline to your phone. Talk to the ass
 
 ## Phone experience
 
-The four bottom tabs open Today, Timeline, Tasks and Library. The center microphone starts voice setup or a call. Today also offers text input. Library contains meeting notes and transcripts, linked account status, the map and account settings. Manage connections in Vox Desktop. Location and microphone access are optional.
+The four bottom tabs open Today, Timeline, Tasks and Library. The animated center orb opens voice setup or starts a call. Today shows a live clock and the first usable highlight from Core’s Desktop Home response. A Timeline shortcut takes its place if Core has no highlight. The speech bubble opens text chat.
+
+The 3D map uses OpenFreeMap tiles. Without a location fix it shows Chennai, the same fallback as Desktop, without a location marker. Dragging pauses the orbit. The play button recenters and resumes it. System animation settings and app visibility control automatic motion. Library contains meeting notes and transcripts, linked account status, the map and account settings. Manage connections in Vox Desktop. Location and microphone access are optional.
 
 `HomeScreen.kt` owns navigation and call lifecycle. `phoneui/Pages.kt` selects each destination. The phone screens share Material 3 components in `phoneui/Design.kt` and use `phoneui/Workspace.kt` for Core requests. See [Timeline behavior](docs/timeline.md) for the activity cache.
 
@@ -32,3 +34,21 @@ With both Supabase settings present, the app exchanges the Google ID token with 
 Run local unit tests with `./gradlew :app:testDebugUnitTest`. Keep server secrets out of `local.properties`, because the settings above are compiled into the app. See [`app/build.gradle.kts`](app/build.gradle.kts) for the current SDK and configuration settings.
 
 Run the UI suite with `./gradlew :app:connectedDebugAndroidTest` on a test device. `PhoneUiTest` uses sample data and saves previews in the app cache. Authenticated sync and live calls need separate testing with a configured account.
+
+## Vox design on Android
+
+The Android app uses native Compose screens. The default blue palette combines the shared Vox tokens with the light and charcoal surface overrides from Desktop. Choose Auto, Light or Dark and a blue, red or orange accent under **Settings → Appearance**. Auto follows Android. Legacy server screens retain their dark workspace.
+
+Run `node tools/sync-brand.mjs` with Node 24, FFmpeg and img2webp when the palette or orb changes. Keep sibling checkouts of `vox-shared` and `vox-desktop` available for this command. The script reads the shared Kotlin theme, Desktop CSS and bundled orb assets, applies Desktop’s transparency pass and writes the palette, poster and animated WebP into Android resources. Commit these generated files with the relevant changes so ordinary builds need only this repository.
+
+The adaptive launcher icon and splash use the orb poster. Android 9 and newer play the animation on selected surfaces while visible. Older devices and devices with system animations disabled use the poster.
+
+## Meeting and call recordings
+
+Open **Library → Meetings → Recordings** and select **Record meeting** to record room audio after getting consent. Allow microphone access. A foreground service keeps recording when the screen locks. If notifications are enabled, the recording notification also has a stop action. Removing Vox from Recents or signing out stops the meeting. A new Vox call cannot start while the meeting recorder is using the microphone.
+
+During an active Vox call, select **Record Vox call** and confirm. The call recorder writes a stereo WAV using outgoing unmuted audio and incoming Vox playback. Ending the call also finishes its recording. Android phone calls and other apps’ calls are outside this capture path. Use **Import call or meeting audio** to copy an existing audio file up to 512 MB into the library.
+
+Recordings live in account-specific app storage excluded from Android backup. Signing out hides recordings until that account signs in again. Deleting a recording removes only the Vox copy. Clearing app storage or uninstalling Vox removes all local recordings. These files are separate from synced meeting recaps and are never automatically submitted for transcription.
+
+The microphone integration test requires a disposable signed-out Android emulator with API 33 or later, audio input disabled on the host and the instrumentation argument `testRecording=yes`. It grants test permissions, records a short file, checks duration, plays it and deletes it.

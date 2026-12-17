@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,22 +28,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import `in`.voxagent.mobile.ui.VoxDarkScreen
 import `in`.voxagent.mobile.ui.kit.ProductIntroduction
 import `in`.voxagent.mobile.ui.theme.*
-
-internal val SpacesColors =
-    darkColorScheme(
-        primary = Mist,
-        onPrimary = Color.Black,
-        background = Color.Black,
-        onBackground = Mist,
-        surface = Obsidian,
-        onSurface = Mist,
-        surfaceVariant = Color(0xFF191919),
-        onSurfaceVariant = SmokeDark,
-        secondaryContainer = Color(0xFF202020),
-        onSecondaryContainer = Mist,
-        outline = BorderSubtle,
-        error = CoralPulse,
-    )
 
 @Composable
 fun SpacesScreen(token: () -> String?, bottomInset: Dp = 88.dp) {
@@ -126,203 +109,198 @@ internal fun SpacesContent(ui: SpacesUiState, viewModel: SpacesViewModel, bottom
     BackHandler(ui.selectedId != null && !creating && !chat && selectedNodeId == null) {
         viewModel.open(null)
     }
-    MaterialTheme(colorScheme = SpacesColors) {
-        VoxDarkScreen {
-            Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottomInset)) {
-                if (ui.selectedId == null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+    VoxDarkScreen {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottomInset)) {
+            if (ui.selectedId == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Eyebrow("VOX / PLANS")
+                        Text(
+                            "Plans",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Mist,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    TextButton(onClick = { control?.navigate("projects") }) { Text("Projects") }
+                    FilledTonalButton(
+                        onClick = { creating = true },
+                        enabled = !ui.busy,
+                        contentPadding = PaddingValues(horizontal = 14.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Eyebrow("VOX / PLANS")
-                            Text(
-                                "Plans",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Mist,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
-                        TextButton(onClick = { control?.navigate("projects") }) { Text("Projects") }
-                        FilledTonalButton(
-                            onClick = { creating = true },
-                            enabled = !ui.busy,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                        ) {
-                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                            Text(
-                                "New plan",
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(start = 4.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        if (ui.spaces.isEmpty()) "Nothing here yet" else "${ui.spaces.size} plans",
-                        fontSize = 12.sp,
-                        color = SmokeDark,
-                        modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp),
-                    )
-                    HorizontalDivider(
-                        color = BorderSubtle,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                    ErrorBanner(ui.error, viewModel::reload)
-                    when {
-                        ui.loading && ui.spaces.isEmpty() -> SpacesLoading()
-                        ui.spaces.isEmpty() && ui.error == null ->
-                            ProductIntroduction(spaces = true) { creating = true }
-                        else ->
-                            LazyColumn(
-                                Modifier.weight(1f),
-                                contentPadding = PaddingValues(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(ui.spaces, key = { it.id }) { space ->
-                                    SpaceLibraryCard(
-                                        space,
-                                        ui.busy,
-                                        { viewModel.open(space.id) },
-                                        { dropTarget = space },
-                                    )
-                                }
-                            }
-                    }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { viewModel.open(null) }, enabled = !ui.busy) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Plans", tint = Mist)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Eyebrow("VOX / SPACE")
-                            Text(
-                                graph?.space?.title ?: "Loading Plan…",
-                                fontSize = 16.sp,
-                                color = Mist,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(onClick = viewModel::reload, enabled = !ui.busy) {
-                            Icon(Icons.Outlined.Refresh, "Refresh Plan", tint = Mist)
-                        }
-                        if (graph != null)
-                            IconButton(onClick = { chat = true }) {
-                                Icon(Icons.Outlined.ChatBubbleOutline, "Plan chat", tint = Mist)
-                            }
-                    }
-                    ErrorBanner(ui.error, viewModel::reload)
-                    if (graph == null) {
-                        if (ui.loading) SpacesLoading()
-                    } else {
-                        SpaceWorkspace(
-                            graph,
-                            ui.busy,
-                            selectedNodeId,
-                            {
-                                selectedNodeId = it.id
-                                control?.patch { context -> context.copy(selectedItemId = it.id) }
-                            },
-                            { chat = true },
-                            { confirmCommit = true },
-                            viewModel::stop,
+                        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                        Text(
+                            "New plan",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 4.dp),
                         )
                     }
                 }
+                Text(
+                    if (ui.spaces.isEmpty()) "Nothing here yet" else "${ui.spaces.size} plans",
+                    fontSize = 12.sp,
+                    color = SmokeDark,
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                )
+                HorizontalDivider(
+                    color = BorderSubtle,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                ErrorBanner(ui.error, viewModel::reload)
+                when {
+                    ui.loading && ui.spaces.isEmpty() -> SpacesLoading()
+                    ui.spaces.isEmpty() && ui.error == null ->
+                        ProductIntroduction(spaces = true) { creating = true }
+                    else ->
+                        LazyColumn(
+                            Modifier.weight(1f),
+                            contentPadding = PaddingValues(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(ui.spaces, key = { it.id }) { space ->
+                                SpaceLibraryCard(
+                                    space,
+                                    ui.busy,
+                                    { viewModel.open(space.id) },
+                                    { dropTarget = space },
+                                )
+                            }
+                        }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { viewModel.open(null) }, enabled = !ui.busy) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Plans", tint = Mist)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Eyebrow("VOX / SPACE")
+                        Text(
+                            graph?.space?.title ?: "Loading Plan…",
+                            fontSize = 16.sp,
+                            color = Mist,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = viewModel::reload, enabled = !ui.busy) {
+                        Icon(Icons.Outlined.Refresh, "Refresh Plan", tint = Mist)
+                    }
+                    if (graph != null)
+                        IconButton(onClick = { chat = true }) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, "Plan chat", tint = Mist)
+                        }
+                }
+                ErrorBanner(ui.error, viewModel::reload)
+                if (graph == null) {
+                    if (ui.loading) SpacesLoading()
+                } else {
+                    SpaceWorkspace(
+                        graph,
+                        ui.busy,
+                        selectedNodeId,
+                        {
+                            selectedNodeId = it.id
+                            control?.patch { context -> context.copy(selectedItemId = it.id) }
+                        },
+                        { chat = true },
+                        { confirmCommit = true },
+                        viewModel::stop,
+                    )
+                }
             }
-            if (creating)
-                CreateSpaceSheet(
+        }
+        if (creating)
+            CreateSpaceSheet(
+                ui.busy,
+                ui.error,
+                { creating = false },
+                { title, intent, project ->
+                    viewModel.create(title, intent, project) { creating = false }
+                },
+                loadProjects = { viewModel.projectOptions() },
+            )
+        if (chat && graph != null) SpaceChatSheet(ui, { chat = false }, viewModel)
+        graph
+            ?.nodes
+            ?.find { it.id == selectedNodeId }
+            ?.let { node ->
+                SpaceNodeSheet(
+                    node,
+                    graph.space.editable,
                     ui.busy,
                     ui.error,
-                    { creating = false },
-                    { title, intent, project ->
-                        viewModel.create(title, intent, project) { creating = false }
+                    {
+                        selectedNodeId = null
+                        control?.patch { it.copy(selectedItemId = null) }
                     },
-                    loadProjects = { viewModel.projectOptions() },
+                    viewModel,
                 )
-            if (chat && graph != null) SpaceChatSheet(ui, { chat = false }, viewModel)
-            graph
-                ?.nodes
-                ?.find { it.id == selectedNodeId }
-                ?.let { node ->
-                    SpaceNodeSheet(
-                        node,
-                        graph.space.editable,
-                        ui.busy,
-                        ui.error,
-                        {
-                            selectedNodeId = null
-                            control?.patch { it.copy(selectedItemId = null) }
-                        },
-                        viewModel,
+            }
+        dropTarget?.let { space ->
+            AlertDialog(
+                onDismissRequest = { if (!ui.busy) dropTarget = null },
+                title = { Text("Abandon this Plan?") },
+                text = { Text("“${space.title}” will be removed from your Plans library.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = { viewModel.drop(space.id) { dropTarget = null } },
+                        enabled = !ui.busy,
+                    ) {
+                        Text(if (ui.busy) "Abandoning…" else "Abandon Plan")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dropTarget = null }, enabled = !ui.busy) {
+                        Text("Cancel")
+                    }
+                },
+            )
+        }
+        if (confirmCommit && graph != null) {
+            val count = graph.nodes.count { it.state == "done" && it.kind in setOf("plan", "step") }
+            AlertDialog(
+                onDismissRequest = { confirmCommit = false },
+                title = { Text("Commit this plan?") },
+                text = {
+                    Text(
+                        "Create a collection and $count planned timeline items from the completed plan and step cards. This Plan becomes read-only."
                     )
-                }
-            dropTarget?.let { space ->
-                AlertDialog(
-                    onDismissRequest = { if (!ui.busy) dropTarget = null },
-                    title = { Text("Abandon this Plan?") },
-                    text = { Text("“${space.title}” will be removed from your Plans library.") },
-                    confirmButton = {
-                        TextButton(
-                            onClick = { viewModel.drop(space.id) { dropTarget = null } },
-                            enabled = !ui.busy,
-                        ) {
-                            Text(if (ui.busy) "Abandoning…" else "Abandon Plan")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { dropTarget = null }, enabled = !ui.busy) {
-                            Text("Cancel")
-                        }
-                    },
-                )
-            }
-            if (confirmCommit && graph != null) {
-                val count =
-                    graph.nodes.count { it.state == "done" && it.kind in setOf("plan", "step") }
-                AlertDialog(
-                    onDismissRequest = { confirmCommit = false },
-                    title = { Text("Commit this plan?") },
-                    text = {
-                        Text(
-                            "Create a collection and $count planned timeline items from the completed plan and step cards. This Plan becomes read-only."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                confirmCommit = false
-                                viewModel.commit()
-                            },
-                            enabled = !ui.busy && graph.canCommit,
-                        ) {
-                            Text("Commit plan")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmCommit = false }) { Text("Keep exploring") }
-                    },
-                )
-            }
-            ui.commitResult?.let { result ->
-                AlertDialog(
-                    onDismissRequest = viewModel::dismissResult,
-                    title = { Text("Plan committed") },
-                    text = {
-                        Text(
-                            "Created a collection with ${result.committed_spans_count} planned timeline items."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = viewModel::dismissResult) { Text("Done") }
-                    },
-                )
-            }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmCommit = false
+                            viewModel.commit()
+                        },
+                        enabled = !ui.busy && graph.canCommit,
+                    ) {
+                        Text("Commit plan")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmCommit = false }) { Text("Keep exploring") }
+                },
+            )
+        }
+        ui.commitResult?.let { result ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissResult,
+                title = { Text("Plan committed") },
+                text = {
+                    Text(
+                        "Created a collection with ${result.committed_spans_count} planned timeline items."
+                    )
+                },
+                confirmButton = { TextButton(onClick = viewModel::dismissResult) { Text("Done") } },
+            )
         }
     }
 }

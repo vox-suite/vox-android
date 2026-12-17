@@ -9,7 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import `in`.voxagent.mobile.auth.AuthManager
-import `in`.voxagent.mobile.ui.theme.VoxTheme
+import `in`.voxagent.mobile.ui.theme.PhoneTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -19,13 +19,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF040506.toInt()))
-        window.decorView.setBackgroundColor(0xFF040506.toInt())
         `in`.voxagent.mobile.logging.RemoteLog.init(applicationContext)
         authManager = AuthManager(this)
 
         setContent {
-            VoxTheme {
+            PhoneTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

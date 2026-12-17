@@ -35,6 +35,13 @@ internal class Workspace(private val token: String) {
     private suspend inline fun <reified T> read(path: String): T =
         VoxJson.decodeFromString(VoxHttp.getJson(base + path, token))
 
+    suspend fun home(): Highlight? {
+        val body = buildJsonObject { put("timezone", ZoneId.systemDefault().id) }
+        return firstHighlight(
+            VoxHttp.requestJson("POST", "$base/home", body.toString(), token, 12000)
+        )
+    }
+
     suspend fun tasks(): List<Task> = read("/tasks")
 
     suspend fun changeTask(task: Task, state: String) {

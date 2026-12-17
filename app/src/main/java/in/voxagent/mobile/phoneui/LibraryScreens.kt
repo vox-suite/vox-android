@@ -27,7 +27,8 @@ internal fun AccountsPage(api: Workspace, back: () -> Unit) {
                         supportingContent = {
                             Text(account.provider + " · " + account.sync_state.replace('_', ' '))
                         },
-                        leadingContent = { Glyph(Icons.Outlined.Link) },
+                        leadingContent = { Glyph(Icons.Outlined.Link, Tone.Violet.color) },
+                        modifier = Modifier.panel(),
                     )
                 }
                 item {
@@ -41,13 +42,17 @@ internal fun AccountsPage(api: Workspace, back: () -> Unit) {
 }
 
 @Composable
-internal fun Meetings(api: Workspace, back: () -> Unit) {
+internal fun Meetings(api: Workspace, back: () -> Unit, callActive: Boolean) {
+    val recording by `in`.voxagent.mobile.recordings.MeetingRecorder.started.collectAsState()
+    var local by
+        androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(recording != null) }
     var selected by remember { mutableStateOf<Meeting?>(null) }
     val current = selected
     if (current != null) {
         BackHandler { selected = null }
         Column {
             PageTitle("Meeting", { selected = null })
+            if (recording != null) `in`.voxagent.mobile.recordings.RecordingStatus(recording)
             Load(current.id, "meeting", { api.meeting(current.id) }) { record, _ ->
                 MeetingReader(current, record)
             }
@@ -56,26 +61,33 @@ internal fun Meetings(api: Workspace, back: () -> Unit) {
         val previous = remember(api) { mutableStateListOf<Meeting>() }
         Column {
             PageTitle("Meetings", back)
-            Load(previous.size, "meetings", { api.meetings(previous.size) }) { records, _ ->
-                val all = (previous + records).distinctBy { it.id }
-                if (all.isEmpty()) Notice("No meetings yet.")
-                LazyColumn {
-                    items(all, key = { it.id }) { meeting ->
-                        ListItem(
-                            headlineContent = { Text(meeting.title) },
-                            leadingContent = { Glyph(Icons.Outlined.GraphicEq) },
-                            supportingContent = {
-                                Text(dateTime.format(Instant.ofEpochMilli(meeting.created_ms)))
-                            },
-                            modifier = Modifier.clickable { selected = meeting },
-                        )
-                    }
-                    if (records.size == 30)
-                        item {
-                            TextButton(onClick = { previous.addAll(records) }) {
-                                Text("Earlier meetings")
-                            }
+            Switcher(listOf(false, true), local, { if (it) "Recordings" else "Recaps" }) {
+                local = it
+            }
+            if (local) `in`.voxagent.mobile.recordings.RecordingLibrary(callActive)
+            else {
+                if (recording != null) `in`.voxagent.mobile.recordings.RecordingStatus(recording)
+                Load(previous.size, "meetings", { api.meetings(previous.size) }) { records, _ ->
+                    val all = (previous + records).distinctBy { it.id }
+                    if (all.isEmpty()) Notice("No meetings yet.")
+                    LazyColumn {
+                        items(all, key = { it.id }) { meeting ->
+                            ListItem(
+                                headlineContent = { Text(meeting.title) },
+                                leadingContent = { Glyph(Icons.Outlined.GraphicEq) },
+                                supportingContent = {
+                                    Text(dateTime.format(Instant.ofEpochMilli(meeting.created_ms)))
+                                },
+                                modifier = Modifier.panel().clickable { selected = meeting },
+                            )
                         }
+                        if (records.size == 30)
+                            item {
+                                TextButton(onClick = { previous.addAll(records) }) {
+                                    Text("Earlier meetings")
+                                }
+                            }
+                    }
                 }
             }
         }
@@ -85,7 +97,7 @@ internal fun Meetings(api: Workspace, back: () -> Unit) {
 private fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 @Composable
-private fun MeetingReader(meeting: Meeting, record: JsonObject) {
+internal fun MeetingReader(meeting: Meeting, record: JsonObject) {
     val paragraphs =
         remember(record) {
             val analysis = record["analysis"] as? JsonObject
@@ -108,16 +120,40 @@ private fun MeetingReader(meeting: Meeting, record: JsonObject) {
                 }
                 .sortedBy { it.text("start_ms").toLongOrNull() }
         }
-    LazyColumn(
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { Text(meeting.title, style = MaterialTheme.typography.headlineSmall) }
-        items(paragraphs) { Text(it) }
-        if (segments.isNotEmpty())
-            item { Text("Transcript", style = MaterialTheme.typography.titleLarge) }
-        items(segments) { Text(it.text("text")) }
-        if (segments.isEmpty() && paragraphs.isEmpty())
-            item { Notice("No notes or transcript available.") }
+    var transcript by remember(meeting.id) { mutableStateOf(paragraphs.isEmpty()) }
+    if (segments.isNotEmpty() && paragraphs.isNotEmpty())
+        Switcher(listOf(false, true), transcript, { if (it) "Transcript" else "Recap" }) {
+            transcript = it
+        }
+    key(transcript) {
+        LazyColumn(
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item { Text(meeting.title, style = MaterialTheme.typography.headlineSmall) }
+            item {
+                Text(
+                    dateTime.format(Instant.ofEpochMilli(meeting.created_ms)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(Modifier.padding(top = 16.dp))
+            }
+            if (!transcript) items(paragraphs) { Text(it) }
+            else
+                items(segments) { segment ->
+                    segment.text("start_ms").toLongOrNull()?.let {
+                        val seconds = it / 1000
+                        Text(
+                            "%02d:%02d".format(seconds / 60, seconds % 60),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Text(segment.text("text"))
+                }
+            if (segments.isEmpty() && paragraphs.isEmpty())
+                item { Notice("No notes or transcript available.") }
+        }
     }
 }

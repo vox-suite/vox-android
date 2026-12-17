@@ -15,11 +15,11 @@ import org.maplibre.android.geometry.LatLng
 
 internal val DEFAULT_LOCATION = LatLng(FALLBACK_LAT, FALLBACK_LNG)
 
-internal suspend fun resolveLocation(context: Context, granted: Boolean): LatLng {
+internal suspend fun resolveLocation(context: Context, granted: Boolean): LatLng? {
     val permitted =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-    if (!granted || !permitted) return DEFAULT_LOCATION
+    if (!granted || !permitted) return null
     val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
         if (!lm.isProviderEnabled(provider)) continue
@@ -28,7 +28,7 @@ internal suspend fun resolveLocation(context: Context, granted: Boolean): LatLng
         }
     }
     val fresh = withTimeoutOrNull(6000) { requestSingleLocation(lm) }
-    return fresh?.let { LatLng(it.latitude, it.longitude) } ?: DEFAULT_LOCATION
+    return fresh?.let { LatLng(it.latitude, it.longitude) }
 }
 
 @SuppressLint("MissingPermission")

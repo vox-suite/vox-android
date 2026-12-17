@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,10 +43,10 @@ fun MonthGrid(
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             WEEKDAYS.forEach {
                 Text(
-                    it.uppercase(),
+                    it,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = `in`.voxagent.mobile.ui.theme.VoxInterFontFamily,
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
@@ -85,7 +84,7 @@ fun MonthGrid(
                                 fontSize = 13.sp,
                                 fontWeight =
                                     if (day == today) FontWeight.Bold else FontWeight.Medium,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = `in`.voxagent.mobile.ui.theme.VoxInterFontFamily,
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -103,8 +102,8 @@ fun MonthGrid(
                                 color =
                                     androidx.compose.material3.MaterialTheme.colorScheme
                                         .onSurfaceVariant,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontFamily = `in`.voxagent.mobile.ui.theme.VoxInterFontFamily,
                             )
                     }
                 }
