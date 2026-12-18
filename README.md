@@ -49,6 +49,10 @@ Open **Library → Meetings → Recordings** and select **Record meeting** to re
 
 During an active Vox call, select **Record Vox call** and confirm. The call recorder writes a stereo WAV using outgoing unmuted audio and incoming Vox playback. Ending the call also finishes its recording. Android phone calls and other apps’ calls are outside this capture path. Use **Import call or meeting audio** to copy an existing audio file up to 512 MB into the library.
 
-Recordings live in account-specific app storage excluded from Android backup. Signing out hides recordings until that account signs in again. Deleting a recording removes only the Vox copy. Clearing app storage or uninstalling Vox removes all local recordings. These files are separate from synced meeting recaps and are never automatically submitted for transcription.
+**Transcribe and sync** is selected by default for new meetings. Clear it to keep a meeting on this phone. Confirming a Vox call recording or audio import also enables processing. Earlier recordings stay local until you select **Transcribe and sync**. Only record and upload with everyone's consent.
+
+When online, Android sends 30-second audio chunks through Vox Core to its AI provider. Vox calls use separate microphone and playback tracks. Other recordings use one mixed track. Core receives the transcript first, then the AI recap as an update to the same meeting. Open **Recaps** for the transcript, overview, decisions, questions and action items. Imports use the import time. Processing supports up to two hours, 5,000 segments and 800 KB of transcript text and segment IDs.
+
+WorkManager retries temporary failures using private checkpoints. Check **Recordings** for progress or retry manually. Original audio and checkpoints live in account-specific storage excluded from Android backups. Signing out hides recordings until that account signs in again. Deleting a recording cancels pending processing and removes the local copy. Synced Core records remain. Clearing app storage or uninstalling Vox removes all local recordings.
 
 The microphone integration test requires a disposable signed-out Android emulator with API 33 or later, audio input disabled on the host and the instrumentation argument `testRecording=yes`. It grants test permissions, records a short file, checks duration, plays it and deletes it.

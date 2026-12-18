@@ -26,6 +26,43 @@ import org.junit.Rule
 import org.junit.Test
 
 class RecordingTest {
+    @Test
+    fun decodeVoxAndImportedAudio() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("Vox-", ".wav", context.cacheDir)
+        try {
+            java.io.RandomAccessFile(file, "rw").use {
+                val wave = CallWave(it)
+                wave.append(false, 8000, ShortArray(8000) { 100 })
+                wave.append(true, 8000, ShortArray(8000) { 300 })
+                wave.finish()
+            }
+            val samples = mutableMapOf<String, Int>()
+            fun read(source: String, offset: Long, data: ByteArray) {
+                assertEquals(0L, offset)
+                assertEquals(32044, data.size)
+                samples[source] =
+                    java.nio.ByteBuffer.wrap(data)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        .getShort(44)
+                        .toInt()
+            }
+            decodeRecording(file, {}, ::read)
+            assertEquals(mapOf("mic" to 100, "system" to 300), samples)
+            val imported = File.createTempFile("Import-", ".audio", context.cacheDir)
+            try {
+                file.copyTo(imported, true)
+                samples.clear()
+                decodeRecording(imported, {}, ::read)
+                assertEquals(mapOf("system" to 200), samples)
+            } finally {
+                imported.delete()
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @get:Rule val compose = createComposeRule()
 
     @Test
@@ -97,6 +134,7 @@ class RecordingTest {
                 }
             }
             compose.onNodeWithText("Record meeting").performClick()
+            compose.onNode(isToggleable()).performClick()
             compose.onNodeWithText("Start recording").performClick()
             compose.waitUntil(7000) {
                 (MeetingRecorder.started.value ?: 0) > 0 || MeetingRecorder.failure.value != null
@@ -112,6 +150,29 @@ class RecordingTest {
             compose.waitUntil(5000) { MeetingRecorder.started.value == null }
             val audio = folder.listFiles()!!.single()
             assertEquals("m4a", audio.extension)
+            var decoded = 0
+            decodeRecording(audio, {}) { source, _, wav ->
+                assertEquals("mic", source)
+                decoded += wav.size - 44
+            }
+            assertTrue(decoded > 16000)
+            val manager = androidx.work.WorkManager.getInstance(context)
+            assertTrue(manager.getWorkInfosForUniqueWork(audio.meetingId).get().isEmpty())
+            // A silent synthetic Vox call should run through the real queue without any upload.
+            val pending = RecordingFiles.create(folder, "Vox", "wav")
+            java.io.RandomAccessFile(pending, "rw").use {
+                val wave = CallWave(it)
+                wave.append(false, 8000, ShortArray(8000))
+                wave.finish()
+            }
+            val silent = File(folder, pending.name.removeSuffix(".part"))
+            RecordingFiles.publish(context, pending)
+            fun result() = manager.getWorkInfosForUniqueWork(silent.meetingId).get().firstOrNull()
+            compose.waitUntil(15000) { result()?.state?.isFinished == true }
+            assertEquals("No speech detected", result()?.outputData?.getString("status"))
+            silent.delete()
+            silent.checkpoints.deleteRecursively()
+            RecordingFiles.revision.value++
             val metadata = MediaMetadataRetriever()
             try {
                 metadata.setDataSource(audio.absolutePath)

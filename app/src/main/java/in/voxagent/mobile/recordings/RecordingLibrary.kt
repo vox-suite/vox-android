@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import `in`.voxagent.mobile.phoneui.*
 import java.io.File
 import java.time.Instant
@@ -54,7 +56,7 @@ internal fun RecordingStatus(start: Long?) {
 }
 
 @Composable
-internal fun RecordingLibrary(callActive: Boolean) {
+internal fun RecordingLibrary(callActive: Boolean, open: (Meeting) -> Unit = {}) {
     val context = LocalContext.current
     val folder = remember(context) { runCatching { RecordingFiles.folder(context) }.getOrNull() }
     if (folder == null) {
@@ -76,6 +78,9 @@ internal fun RecordingLibrary(callActive: Boolean) {
             }
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var sync by remember { mutableStateOf(true) }
+    var upload by remember { mutableStateOf<File?>(null) }
+    var importingPrompt by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<File?>(null) }
@@ -87,7 +92,7 @@ internal fun RecordingLibrary(callActive: Boolean) {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED && !callActive
             )
-                MeetingRecorder.start(context)
+                MeetingRecorder.start(context, sync)
             else error = "Allow microphone access and end any active call to record."
         }
     val picker =
@@ -131,14 +136,58 @@ internal fun RecordingLibrary(callActive: Boolean) {
             onDispose { player.release() }
         }
     }
+    val disclosure =
+        "Vox sends audio to Core and its AI provider for transcription. Your transcript and summary sync to Meetings. Get everyone’s consent first."
+    if (importingPrompt || upload != null)
+        AlertDialog(
+            onDismissRequest = {
+                importingPrompt = false
+                upload = null
+            },
+            title = {
+                Text(if (importingPrompt) "Import and transcribe?" else "Transcribe and sync?")
+            },
+            text = { Text(disclosure) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (importingPrompt) picker.launch(arrayOf("audio/*"))
+                        else upload?.let { MeetingWorker.enqueue(context, it) }
+                        importingPrompt = false
+                        upload = null
+                    }
+                ) {
+                    Text(if (importingPrompt) "Choose audio" else "Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        importingPrompt = false
+                        upload = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     if (confirm)
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Record a meeting?") },
             text = {
-                Text(
-                    "Ask everyone for permission first. Vox will use your microphone until you stop, even with the screen locked. Audio stays on this phone."
-                )
+                Column {
+                    Text("Vox uses your microphone until you stop, even with the screen locked.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = sync, onCheckedChange = { sync = it })
+                        Text("Transcribe and sync")
+                    }
+                    Text(
+                        if (sync) disclosure
+                        else "Get everyone’s consent. Audio stays on this phone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
@@ -164,13 +213,20 @@ internal fun RecordingLibrary(callActive: Boolean) {
         AlertDialog(
             onDismissRequest = { remove = null },
             title = { Text("Delete this recording?") },
-            text = { Text("This permanently removes the copy in Vox.") },
+            text = {
+                Text(
+                    "This deletes the audio from this phone and stops pending processing. Any transcript or summary already synced to Core remains in Meetings."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         if (playing == file) playing = null
-                        if (file.delete()) RecordingFiles.revision.value++
-                        else error = "Couldn’t delete the recording."
+                        if (file.delete()) {
+                            WorkManager.getInstance(context).cancelUniqueWork(file.meetingId)
+                            scope.launch(Dispatchers.IO) { file.checkpoints.deleteRecursively() }
+                            RecordingFiles.revision.value++
+                        } else error = "Couldn’t delete the recording."
                         remove = null
                     }
                 ) {
@@ -208,7 +264,7 @@ internal fun RecordingLibrary(callActive: Boolean) {
                         shape = MaterialTheme.shapes.medium,
                         onClick = {
                             error = null
-                            picker.launch(arrayOf("audio/*"))
+                            importingPrompt = true
                         },
                     ) {
                         Text(if (importing) "Importing…" else "Import call or meeting audio")
@@ -238,17 +294,62 @@ internal fun RecordingLibrary(callActive: Boolean) {
             val active = playing == file
             ListItem(
                 modifier = Modifier.panel(),
-                headlineContent = {
-                    Text(
-                        when (file.name.substringBefore('-')) {
-                            "Vox" -> "Vox call"
-                            "Import" -> "Imported audio"
-                            else -> "Meeting"
-                        }
-                    )
-                },
+                headlineContent = { Text(file.recordingTitle) },
                 supportingContent = {
-                    Text(dateTime.format(Instant.ofEpochMilli(file.lastModified())))
+                    Column {
+                        Text(dateTime.format(Instant.ofEpochMilli(file.lastModified())))
+                        val work by
+                            remember(file) {
+                                    WorkManager.getInstance(context)
+                                        .getWorkInfosForUniqueWorkFlow(file.meetingId)
+                                }
+                                .collectAsState(initial = null)
+                        val info = work?.firstOrNull()
+                        val saved by
+                            produceState<Pair<Boolean, Boolean>?>(
+                                null,
+                                file,
+                                revision,
+                                info?.state,
+                            ) {
+                                value =
+                                    withContext(Dispatchers.IO) {
+                                        File(file.checkpoints, "synced").exists() to
+                                            File(file.checkpoints, "published").exists()
+                                    }
+                            }
+                        val complete =
+                            saved?.first == true || info?.state == WorkInfo.State.SUCCEEDED
+                        val busy = info?.state?.isFinished == false
+                        when {
+                            complete -> Text("Synced to Core")
+                            busy ->
+                                Text(
+                                    info?.progress?.getString("status")
+                                        ?: if ((info?.runAttemptCount ?: 0) > 0) "Waiting to retry…"
+                                        else "Queued for sync"
+                                )
+                            info?.state == WorkInfo.State.FAILED ->
+                                Text(
+                                    info.outputData.getString("status") ?: "Sync failed",
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                        }
+                        if (complete || saved?.second == true)
+                            TextButton(
+                                onClick = {
+                                    open(
+                                        Meeting(file.meetingId, file.recordingTitle, file.createdMs)
+                                    )
+                                }
+                            ) {
+                                Text(if (complete) "Open recap" else "Open transcript")
+                            }
+                        if (work != null && saved != null && !complete && !busy)
+                            TextButton(onClick = { upload = file }) {
+                                Text(if (info == null) "Transcribe and sync" else "Retry sync")
+                            }
+                    }
                 },
                 leadingContent = {
                     IconButton(

@@ -72,7 +72,7 @@ class VoiceSession(context: Context, private val deviceId: suspend () -> String)
             val id = ++recordingId
             recordingState.value = true
             audioEngine.recording =
-                CallRecording(file) { saved ->
+                CallRecording(app, file) { saved ->
                     if (!saved) {
                         synchronized(this) {
                             if (id == recordingId) {

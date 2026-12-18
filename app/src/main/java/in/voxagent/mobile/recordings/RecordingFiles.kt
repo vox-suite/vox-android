@@ -26,11 +26,12 @@ internal object RecordingFiles {
         )
     }
 
-    fun publish(file: File) {
-        check(
-            file.length() > 0 &&
-                file.renameTo(File(file.parentFile, file.name.removeSuffix(".part")))
-        )
+    fun publish(context: Context, file: File, sync: Boolean = true) {
+        val saved = File(file.parentFile, file.name.removeSuffix(".part"))
+        check(file.length() > 0 && file.renameTo(saved))
+        // A scheduler error must not discard a finished recording. The library also offers manual
+        // sync.
+        if (sync) runCatching { MeetingWorker.enqueue(context, saved) }
         revision.update { it + 1 }
     }
 
@@ -63,7 +64,7 @@ internal object RecordingFiles {
             } finally {
                 metadata.release()
             }
-            publish(file)
+            publish(context, file)
         } finally {
             file.delete()
         }

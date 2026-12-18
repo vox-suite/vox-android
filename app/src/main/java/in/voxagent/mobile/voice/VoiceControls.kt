@@ -37,7 +37,7 @@ fun VoiceControls(
             title = { Text("Record this Vox call?") },
             text = {
                 Text(
-                    "Both sides will be saved on this phone under Meetings. Make sure everyone agrees before recording."
+                    "Get everyone’s consent first. Both sides are saved on this phone. Vox sends audio to Core and its AI provider for transcription and syncs the transcript and summary to Meetings."
                 )
             },
             confirmButton = {

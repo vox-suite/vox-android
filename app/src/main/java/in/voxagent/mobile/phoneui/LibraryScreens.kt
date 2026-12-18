@@ -58,16 +58,20 @@ internal fun Meetings(api: Workspace, back: () -> Unit, callActive: Boolean) {
             }
         }
     } else {
-        val previous = remember(api) { mutableStateListOf<Meeting>() }
+        val syncRevision by `in`.voxagent.mobile.recordings.RecordingFiles.revision.collectAsState()
+        val previous = remember(api, syncRevision) { mutableStateListOf<Meeting>() }
         Column {
             PageTitle("Meetings", back)
             Switcher(listOf(false, true), local, { if (it) "Recordings" else "Recaps" }) {
                 local = it
             }
-            if (local) `in`.voxagent.mobile.recordings.RecordingLibrary(callActive)
+            if (local)
+                `in`.voxagent.mobile.recordings.RecordingLibrary(callActive) { selected = it }
             else {
                 if (recording != null) `in`.voxagent.mobile.recordings.RecordingStatus(recording)
-                Load(previous.size, "meetings", { api.meetings(previous.size) }) { records, _ ->
+                Load(previous.size to syncRevision, "meetings", { api.meetings(previous.size) }) {
+                    records,
+                    _ ->
                     val all = (previous + records).distinctBy { it.id }
                     if (all.isEmpty()) Notice("No meetings yet.")
                     LazyColumn {
@@ -105,8 +109,27 @@ internal fun MeetingReader(meeting: Meeting, record: JsonObject) {
             val recap = response?.get("analysis") as? JsonObject
             val overview = recap?.get("overview") as? JsonArray
             buildList {
-                    if (analysis?.text("stale") != "true")
+                    if (analysis?.text("stale") != "true") {
                         overview?.forEach { add(it.jsonObject.text("text")) }
+                        for ((key, label) in
+                            listOf(
+                                "decisions" to "Decisions",
+                                "open_questions" to "Open questions",
+                                "actions" to "Action items",
+                            )) {
+                            val lines =
+                                (recap?.get(key) as? JsonArray)
+                                    .orEmpty()
+                                    .map {
+                                        it.jsonObject.text(
+                                            if (key == "actions") "title" else "text"
+                                        )
+                                    }
+                                    .filter(String::isNotBlank)
+                            if (lines.isNotEmpty())
+                                add(label + "\n" + lines.joinToString("\n") { "• $it" })
+                        }
+                    }
                     add(record.text("notes"))
                 }
                 .filter(String::isNotBlank)
@@ -130,7 +153,12 @@ internal fun MeetingReader(meeting: Meeting, record: JsonObject) {
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { Text(meeting.title, style = MaterialTheme.typography.headlineSmall) }
+            item {
+                Text(
+                    record.text("title").ifBlank { meeting.title },
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
             item {
                 Text(
                     dateTime.format(Instant.ofEpochMilli(meeting.created_ms)),

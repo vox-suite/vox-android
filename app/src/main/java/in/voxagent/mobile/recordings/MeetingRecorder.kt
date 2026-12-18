@@ -19,13 +19,14 @@ class MeetingRecorder : Service() {
         internal val started = MutableStateFlow<Long?>(null)
         internal val failure = MutableStateFlow<String?>(null)
 
-        fun start(context: Context) {
+        fun start(context: Context, sync: Boolean) {
             if (started.value != null) return
             failure.value = null
             started.value = 0
             try {
                 context.startForegroundService(
                     Intent(context, MeetingRecorder::class.java)
+                        .putExtra("sync", sync)
                         .putExtra("account", RecordingFiles.folder(context).name)
                 )
             } catch (_: Exception) {
@@ -40,6 +41,7 @@ class MeetingRecorder : Service() {
         }
     }
 
+    private var sync = false
     private var recorder: MediaRecorder? = null
     private var pending: File? = null
 
@@ -86,6 +88,7 @@ class MeetingRecorder : Service() {
                     .addAction(Notification.Action.Builder(null, "Stop and save", stop).build())
                     .build()
             startForeground(43, notification)
+            sync = intent.getBooleanExtra("sync", false)
             val folder = RecordingFiles.folder(this)
             check(folder.name == intent.getStringExtra("account"))
             val mode = getSystemService(AudioManager::class.java).mode
@@ -125,7 +128,7 @@ class MeetingRecorder : Service() {
         val file = pending
         try {
             audio?.stop()
-            if (audio != null && file != null) RecordingFiles.publish(file)
+            if (audio != null && file != null) RecordingFiles.publish(this, file, sync)
         } catch (_: Exception) {
             if (failure.value == null)
                 failure.value =

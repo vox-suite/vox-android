@@ -9,7 +9,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One writer owns the file. A slow disk must never stall live audio. */
-internal class CallRecording(private val file: File, private val finished: (Boolean) -> Unit) {
+internal class CallRecording(
+    private val context: android.content.Context,
+    private val file: File,
+    private val finished: (Boolean) -> Unit,
+) {
     private data class Block(val remote: Boolean, val end: Long, val samples: ShortArray)
 
     private val blocks = ArrayBlockingQueue<Block>(256)
@@ -29,7 +33,7 @@ internal class CallRecording(private val file: File, private val finished: (Bool
                             }
                             wave.finish()
                         }
-                        RecordingFiles.publish(file)
+                        RecordingFiles.publish(context, file)
                     }
                     .isSuccess
             stopped.set(true)
