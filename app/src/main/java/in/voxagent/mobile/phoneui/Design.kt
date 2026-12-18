@@ -1,5 +1,6 @@
 package `in`.voxagent.mobile.phoneui
 
+import `in`.voxagent.mobile.ui.voxGlass
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.*
@@ -37,6 +38,7 @@ internal fun Modifier.panel() =
     this.padding(horizontal = 16.dp, vertical = 3.dp)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
         .clip(MaterialTheme.shapes.medium)
+        .voxGlass()
 
 @Composable
 internal fun <T> Switcher(
@@ -58,6 +60,7 @@ internal fun <T> Switcher(
                 Modifier.weight(1f)
                     .heightIn(min = 44.dp)
                     .clip(MaterialTheme.shapes.small)
+                    .then(if (active) Modifier.voxGlass() else Modifier)
                     .background(if (active) colors.surface else Color.Transparent)
                     .selectable(active, role = Role.Tab, onClick = { change(option) }),
                 contentAlignment = Alignment.Center,

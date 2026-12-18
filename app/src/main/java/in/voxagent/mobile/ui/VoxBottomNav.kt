@@ -53,6 +53,7 @@ fun VoxBottomNav(
                 Modifier.widthIn(max = 480.dp)
                     .fillMaxWidth()
                     .heightIn(min = 72.dp)
+                    .voxGlass()
                     .padding(6.dp)
                     .selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -66,11 +67,31 @@ fun VoxBottomNav(
                                     contentDescription = "Talk to Vox"
                                 },
                         ) {
-                            VoxLogo(
-                                modifier = Modifier.clearAndSetSemantics {},
-                                size = 60.dp,
-                                animated = true,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF26354D), Color(0xFF070C16), Color(0xFF111F36)),
+                                        ),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Brush.linearGradient(
+                                            listOf(Color(0xAAE2F1FF), Color(0x33324259), colors.primary),
+                                        ),
+                                        CircleShape,
+                                    )
+                                    .voxGlass(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VoxLogo(
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                    size = 46.dp,
+                                    animated = true,
+                                )
+                            }
                         }
                     }
                     val active = page == selected

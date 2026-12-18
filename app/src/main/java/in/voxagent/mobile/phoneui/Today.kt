@@ -1,5 +1,6 @@
 package `in`.voxagent.mobile.phoneui
 
+import `in`.voxagent.mobile.ui.voxGlass
 import android.animation.ValueAnimator
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -227,7 +228,7 @@ private fun InsightCard(highlight: Highlight?, loading: Boolean, go: (Destinatio
         shadowElevation = 5.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(18.dp, 14.dp),
+            Modifier.fillMaxWidth().heightIn(min = 90.dp).voxGlass().padding(18.dp, 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

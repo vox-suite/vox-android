@@ -1,5 +1,7 @@
 package `in`.voxagent.mobile.phoneui
 
+import androidx.compose.ui.draw.clip
+import `in`.voxagent.mobile.ui.voxGlass
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.*
@@ -187,6 +189,7 @@ private fun TaskSheet(api: Workspace, task: Task?, close: () -> Unit, saved: (St
                     Text("Due " + dateTime.format(due.atZone(ZoneId.systemDefault())))
                 }
                 Button(
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).voxGlass(),
                     shape = MaterialTheme.shapes.medium,
                     onClick = { save("confirmed") },
                     enabled = title.isNotBlank() && !busy,
@@ -198,6 +201,7 @@ private fun TaskSheet(api: Workspace, task: Task?, close: () -> Unit, saved: (St
                 task.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 val target = if (task.state == "confirmed") "done" else "confirmed"
                 Button(
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).voxGlass(),
                     shape = MaterialTheme.shapes.medium,
                     onClick = { save(target) },
                     enabled = !busy,

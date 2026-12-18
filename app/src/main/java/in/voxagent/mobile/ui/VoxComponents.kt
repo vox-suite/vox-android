@@ -93,7 +93,7 @@ fun VoxPrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(50)).voxGlass(),
         shape = RoundedCornerShape(50),
         colors =
             ButtonDefaults.buttonColors(
